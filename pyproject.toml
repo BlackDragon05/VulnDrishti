@@ -1,0 +1,70 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vulndrishti"
+version = "0.1.0"
+description = "AI-assisted web application vulnerability assessment & security scanner with strict scope controls."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [
+    { name = "BlackDragon05" }
+]
+dependencies = [
+    "Flask>=3.1.3,<4.0",
+    "Flask-SQLAlchemy>=3.1,<4.0",
+    "Flask-Migrate>=4.0,<5.0",
+    "Flask-WTF>=1.2,<2.0",
+    "SQLAlchemy>=2.0,<3.0",
+    "httpx>=0.27,<1.0",
+    "beautifulsoup4>=4.12,<5.0",
+    "pydantic>=2.7,<3.0",
+    "pydantic-settings>=2.2,<3.0",
+    "python-dotenv>=1.2.2,<2.0",
+    "Werkzeug>=3.1.9,<4.0",
+    "reportlab>=4.0,<5.0",
+    "google-genai>=1.0,<2.0",
+    "defusedxml>=0.7,<1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3,<9.0",
+    "pytest-cov>=6.0,<7.0",
+    "ruff>=0.9,<1.0",
+    "bandit>=1.8,<2.0",
+    "pip-audit>=2.8,<3.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-q --strict-markers"
+markers = [
+    "security: security and scope-enforcement tests",
+    "integration: integration tests with local test server",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+src = ["app", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S"]
+ignore = [
+    "S101",  # assert allowed in tests and internal invariants
+    "S104",  # explicit bind checking handled safely
+    "E501",  # long descriptive/HTML strings checked thoughtfully
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101", "S105", "S106", "S108"]
+"scripts/local_lab_app.py" = ["S105", "S106", "S608", "S201"]
+
+[tool.bandit]
+exclude_dirs = ["tests", ".venv", "scripts/local_lab_app.py"]
+skips = ["B101"]
