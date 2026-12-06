@@ -66,6 +66,35 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   font-size: 1.15rem;
   color: var(--text-primary);
 }
+.brand-logo {
+  width: 32px;
+  height: 36px;
+  object-fit: contain;
+  display: block;
+}
+.login-logo {
+  width: 72px;
+  height: 82px;
+  object-fit: contain;
+  display: block;
+  margin: 0 auto 0.85rem auto;
+}
+.terms-box {
+  background: var(--bg-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 0.85rem;
+  margin-bottom: 0.9rem;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+}
+.terms-box ul {
+  margin: 0.45rem 0 0.65rem 1.15rem;
+  padding: 0;
+}
+.terms-box li {
+  margin-bottom: 0.25rem;
+}
 .brand-badge {
   background: rgba(56, 189, 248, 0.15);
   border: 1px solid var(--accent);

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import io
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,6 +12,7 @@ from flask import render_template
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import Image as RLImage
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from app.core.enums import Severity
@@ -25,6 +27,17 @@ POINT_IN_TIME_STATEMENT = (
     "explicitly authorized scope and configured checks; findings marked Potential or Needs Manual "
     "Review require human validation."
 )
+
+
+_LOGO_PATH = Path(__file__).resolve().parent.parent / "static" / "img" / "vulndrishti-logo.png"
+
+
+def _logo_data_uri() -> str:
+    """Return base64 PNG data URI for standalone HTML reports."""
+    if _LOGO_PATH.exists():
+        b64 = base64.b64encode(_LOGO_PATH.read_bytes()).decode("ascii")
+        return f"data:image/png;base64,{b64}"
+    return ""
 
 
 def _severity_order(sev: str) -> int:
@@ -145,6 +158,8 @@ def build_scan_export_dict(scan: Scan) -> dict[str, Any]:
             "id": scan.id,
             "target_name": scan.target.name if scan.target else "",
             "target_url": scan.target.base_url if scan.target else "",
+            "asset_criticality": scan.target.asset_criticality if scan.target else "medium",
+            "data_sensitivity": scan.target.data_sensitivity if scan.target else "internal",
             "profile": scan.profile,
             "status": scan.status,
             "authorized_by": scan.authorized_by,
@@ -192,6 +207,7 @@ def render_html_report(scan: Scan) -> str:
     return render_template(
         "reports/scan_report.html",
         report=payload,
+        logo_data_uri=_logo_data_uri(),
         actionable_findings=actionable,
         informational_findings=informational,
     )
@@ -210,6 +226,9 @@ def render_pdf_report(scan: Scan) -> bytes:
     styles = getSampleStyleSheet()
     story: list[Any] = []
 
+    if _LOGO_PATH.exists():
+        story.append(RLImage(str(_LOGO_PATH), width=48, height=55))
+        story.append(Spacer(1, 6))
     story.append(Paragraph("VulnDrishti Security Assessment Report", styles["Title"]))
     story.append(Paragraph(POINT_IN_TIME_STATEMENT, styles["Italic"]))
     story.append(Spacer(1, 12))
@@ -217,6 +236,8 @@ def render_pdf_report(scan: Scan) -> bytes:
     scan_meta = payload["scan"]
     meta_rows = [
         ["Target", f"{scan_meta['target_name']} ({scan_meta['target_url']})"],
+        ["Asset Criticality", str(scan_meta["asset_criticality"]).title()],
+        ["Data Sensitivity", str(scan_meta["data_sensitivity"]).title()],
         ["Scan ID / Profile", f"#{scan_meta['id']} / {scan_meta['profile']}"],
         ["Status", scan_meta["status"]],
         ["Authorized By", f"{scan_meta['authorized_by']} at {scan_meta['authorized_at']}"],

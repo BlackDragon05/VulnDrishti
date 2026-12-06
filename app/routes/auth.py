@@ -9,7 +9,6 @@ from typing import Any
 
 from flask import (
     Blueprint,
-    current_app,
     flash,
     g,
     jsonify,
@@ -137,12 +136,7 @@ def login() -> Any:
 
         flash("Invalid username or password.", "error")
 
-    settings = current_app.config["VULNDRISHTI_SETTINGS"]
-    return render_template(
-        "auth/login.html",
-        default_username=settings.admin_username,
-        is_dev=(settings.flask_env != "production"),
-    )
+    return render_template("auth/login.html")
 
 
 @auth_bp.route("/logout", methods=["POST"])

@@ -53,11 +53,19 @@ def build_scope_policy_for_target(target: Target, settings: RuntimeSettings) -> 
     )
 
 
+def infer_scope_mode_for_url(base_url: str, settings: RuntimeSettings) -> str:
+    """Infer safe ScopeMode from normalized URL host and server allowlist settings."""
+    _, host, _, _ = normalize_url(base_url)
+    if settings.local_lab_mode and host in settings.local_lab_allowlist:
+        return ScopeMode.LOCAL_LAB.value
+    return ScopeMode.AUTHORIZED_REMOTE.value
+
+
 def register_target(
     *,
     name: str,
     base_url: str,
-    scope_mode: str,
+    scope_mode: str = "auto",
     allow_subdomains: bool = False,
     path_allowlist: list[str] | None = None,
     path_denylist: list[str] | None = None,
@@ -71,8 +79,13 @@ def register_target(
     if len(clean_name) < 2:
         raise ValueError("Target name must be at least 2 characters.")
 
-    mode = ScopeMode(scope_mode)
     norm_url, _, _, _ = normalize_url(base_url)
+    resolved_mode = (
+        infer_scope_mode_for_url(norm_url, settings)
+        if not scope_mode or scope_mode == "auto"
+        else scope_mode
+    )
+    mode = ScopeMode(resolved_mode)
 
     # Validate against ScopePolicy immediately to block cloud metadata, odd IPs, and
     # unauthorized local/private addresses in Remote mode.
@@ -314,6 +327,31 @@ def execute_scan_sync(
                     details_json=sanitize_evidence(ev.details),
                 )
             )
+
+        # Derive observed asset criticality & data sensitivity after scan when registered via simplified form.
+        if target.notes == "auto_classification":
+            has_auth_or_forms = any(
+                any(inp.input_type == "password" for inp in form.inputs)
+                or form.method in {"POST", "PUT", "DELETE"}
+                for p in result.crawl_result.pages
+                for form in p.forms
+            )
+            has_api = any("/api/" in p.normalized_url.lower() for p in result.crawl_result.pages)
+            has_high_or_crit = any(
+                f.severity.value in {"high", "critical"} for f in all_findings
+            )
+            if any(f.severity.value == "critical" for f in all_findings):
+                target.asset_criticality = "critical"
+                target.data_sensitivity = "restricted"
+            elif has_high_or_crit or (has_auth_or_forms and has_api):
+                target.asset_criticality = "high"
+                target.data_sensitivity = "confidential"
+            elif has_auth_or_forms or has_api or result.crawl_result.pages:
+                target.asset_criticality = "medium"
+                target.data_sensitivity = "internal"
+            else:
+                target.asset_criticality = "low"
+                target.data_sensitivity = "public"
 
         scan.pages_crawled = len(result.crawl_result.pages)
         scan.queue_size = 0

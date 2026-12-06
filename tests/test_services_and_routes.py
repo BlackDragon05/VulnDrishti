@@ -222,3 +222,100 @@ def test_dashboard_and_api_end_to_end_flows(app, auth_client, csrf_token):
             raise AssertionError("Expected AuthorizationError")
         except Exception as exc:
             assert "Incomplete authorization checklist" in str(exc)
+
+
+def test_simplified_ui_logo_terms_no_banner_and_hidden_api_keys(app, auth_client, csrf_token):
+    # 1. Login page does not highlight 'admin', shows logo, and omits dev credential hint.
+    anon_client = app.test_client()
+    login_html = anon_client.get("/login").get_data(as_text=True)
+    assert 'placeholder="Username"' in login_html
+    assert "ADMIN_USERNAME" not in login_html
+    assert "vulndrishti-logo.png" in login_html
+
+    # 2. Dashboard pages omit Authorized Use Only banner and show VulnDrishti logo.
+    overview_html = auth_client.get("/").get_data(as_text=True)
+    assert "Authorized Use Only:" not in overview_html
+    assert "vulndrishti-logo.png" in overview_html
+
+    # 3. Targets page uses simplified form (no scope_mode, asset_criticality, data_sensitivity, Scope Notes,
+    #    Mandatory Authorization Checklist, or Authorization Reference / Notes) + Terms & Conditions.
+    targets_html = auth_client.get("/targets").get_data(as_text=True)
+    assert 'name="scope_mode"' not in targets_html
+    assert 'name="asset_criticality"' not in targets_html
+    assert 'name="data_sensitivity"' not in targets_html
+    assert "Scope Notes" not in targets_html
+    assert "Mandatory Authorization Checklist" not in targets_html
+    assert "Authorization Reference / Notes" not in targets_html
+
+    # Register target via simplified UI form -> auto-infers local_lab for 127.0.0.1 and auto-classifies post-scan.
+    reg_resp = auth_client.post(
+        "/targets",
+        data={
+            "csrf_token": csrf_token,
+            "action": "create_target",
+            "name": "Simple Lab",
+            "base_url": "http://127.0.0.1:5050/",
+        },
+        follow_redirects=True,
+    )
+    assert reg_resp.status_code == 200
+    reg_html = reg_resp.get_data(as_text=True)
+    assert "Terms &amp; Conditions" in reg_html
+    assert 'name="accept_terms"' in reg_html
+    with app.app_context():
+        target = Target.query.filter_by(name="Simple Lab").first()
+        assert target is not None
+        assert target.scope_mode == "local_lab"
+        target_id = target.id
+        scan = create_authorized_scan(
+            target=target,
+            profile="safe_active",
+            authorized_confirmed=True,
+            acknowledgement_checklist={
+                "ownership_or_permission": True,
+                "acceptable_use": True,
+                "exact_scope_reviewed": True,
+                "profile_impact_reviewed": True,
+            },
+            authorized_by="admin",
+            settings=app.config["VULNDRISHTI_SETTINGS"],
+        )
+        execute_scan_sync(
+            scan.id,
+            settings=app.config["VULNDRISHTI_SETTINGS"],
+            transport=build_lab_mock_transport(),
+            threat_intel_service=None,
+            config_options={"skip_tls_socket_check": True, "skip_approved_backup_probe": True},
+        )
+        scan_id = scan.id
+
+    # After-scan details and HTML report show Asset Criticality and Data Sensitivity.
+    detail_html = auth_client.get(f"/scans/{scan_id}").get_data(as_text=True)
+    assert "Asset Criticality:" in detail_html
+    assert "Data Sensitivity:" in detail_html
+
+    report_html = auth_client.get(f"/api/v1/scans/{scan_id}/export.html").get_data(as_text=True)
+    assert "Asset Criticality" in report_html
+    assert "Data Sensitivity" in report_html
+    assert "data:image/png;base64," in report_html
+
+    # Verify UI Terms & Conditions gate rejects start_scan when accept_terms is unchecked.
+    no_terms_resp = auth_client.post(
+        "/targets",
+        data={
+            "csrf_token": csrf_token,
+            "action": "start_scan",
+            "target_id": target_id,
+            "profile": "passive",
+        },
+        follow_redirects=True,
+    )
+    assert "Explicit authorization confirmation is required" in no_terms_resp.get_data(as_text=True)
+
+    # 4. Settings page never displays API key info to admin (or normal users).
+    settings_html = auth_client.get("/settings").get_data(as_text=True)
+    assert "API Keys" not in settings_html
+    assert "Key Configured" not in settings_html
+    assert "NVD_API_KEY" not in settings_html
+    assert "VIRUSTOTAL_API_KEY" not in settings_html
+    assert "GEMINI_API_KEY" not in settings_html

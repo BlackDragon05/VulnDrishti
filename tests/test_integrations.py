@@ -182,15 +182,17 @@ def test_virustotal_provider_auth_header_public_only_and_disabled_guard():
         vt_no_key.lookup_indicator("domain", "example.com")
 
 
-def test_scan_completes_when_all_integrations_disabled_and_settings_page_shows_crtsh_keyless(
+def test_scan_completes_when_all_integrations_disabled_and_settings_hides_api_keys(
     app, auth_client
 ):
-    # Settings page must clearly state crt.sh needs no API key and never leak secrets.
+    # Settings page must never expose API key details to admin or normal users.
     settings_resp = auth_client.get("/settings")
     html = settings_resp.get_data(as_text=True)
     assert settings_resp.status_code == 200
-    assert "No API Key Required (Public Service)" in html
-    assert "CRTSH_ENABLED" in html
+    assert "NVD_API_KEY" not in html
+    assert "VIRUSTOTAL_API_KEY" not in html
+    assert "GEMINI_API_KEY" not in html
+    assert "Key Configured" not in html
 
     with app.app_context():
         settings = app.config["VULNDRISHTI_SETTINGS"]

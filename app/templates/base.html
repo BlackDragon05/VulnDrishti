@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}VulnDrishti{% endblock %} — Authorized Security Scanner</title>
+  <title>{% block title %}VulnDrishti{% endblock %} — Web Security Scanner</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/vulndrishti-logo.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
@@ -26,7 +27,7 @@
 
   <header class="navbar" role="banner">
     <div class="brand">
-      <span aria-hidden="true">&#128737;</span>
+      <img src="{{ url_for('static', filename='img/vulndrishti-logo.png') }}" alt="VulnDrishti Logo" class="brand-logo">
       <a href="{{ url_for('dashboard.overview') }}" style="color: inherit;">VulnDrishti</a>
       <span class="brand-badge">v{{ app_version }}</span>
     </div>
@@ -38,7 +39,7 @@
       <a href="{{ url_for('dashboard.scans') }}" class="{% if request.endpoint in ['dashboard.scans', 'dashboard.scan_detail'] %}active{% endif %}">Scan History</a>
       <a href="{{ url_for('dashboard.scan_compare') }}" class="{% if request.endpoint == 'dashboard.scan_compare' %}active{% endif %}">Compare</a>
       <a href="{{ url_for('dashboard.findings') }}" class="{% if request.endpoint in ['dashboard.findings', 'dashboard.finding_detail'] %}active{% endif %}">Findings</a>
-      <a href="{{ url_for('dashboard.settings_page') }}" class="{% if request.endpoint == 'dashboard.settings_page' %}active{% endif %}">API Keys &amp; Settings</a>
+      <a href="{{ url_for('dashboard.settings_page') }}" class="{% if request.endpoint == 'dashboard.settings_page' %}active{% endif %}">Settings</a>
       <form method="post" action="{{ url_for('auth.logout') }}" style="display:inline;">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="btn btn-sm" aria-label="Sign out {{ current_user.username }}">Sign out ({{ current_user.username }})</button>
@@ -48,10 +49,6 @@
   </header>
 
   <main id="main-content" class="container" role="main">
-    <div class="banner-warning" role="note">
-      <strong>Authorized Use Only:</strong> Run VulnDrishti exclusively against systems you own or have explicit written authorization to assess. Automated scans represent point-in-time assessments, not proof of complete security.
-    </div>
-
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
         <ul class="flash-list" aria-live="polite">

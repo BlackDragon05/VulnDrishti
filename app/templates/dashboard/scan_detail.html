@@ -4,7 +4,15 @@
 <div data-live-scan-id="{{ scan.id }}" data-scan-status="{{ scan.status }}" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; margin-bottom:1rem;">
   <div>
     <h1 style="margin:0;">Scan #{{ scan.id }} — {{ scan.target.name if scan.target else 'Target' }}</h1>
-    <p class="muted" style="margin:0.2rem 0 0 0;"><code>{{ scan.target.base_url if scan.target else '' }}</code> · Profile: <strong>{{ scan.profile }}</strong> · Authorized by: <strong>{{ scan.authorized_by }}</strong></p>
+    <p class="muted" style="margin:0.2rem 0 0 0;">
+      <code>{{ scan.target.base_url if scan.target else '' }}</code>
+      · Profile: <strong>{{ scan.profile }}</strong>
+      · Operator: <strong>{{ scan.authorized_by }}</strong>
+      {% if scan.target %}
+        · Asset Criticality: <span class="badge badge-neutral">{{ scan.target.asset_criticality|title }}</span>
+        · Data Sensitivity: <span class="badge badge-neutral">{{ scan.target.data_sensitivity|title }}</span>
+      {% endif %}
+    </p>
   </div>
   <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
     {% if scan.status in ['queued', 'running', 'pending'] %}

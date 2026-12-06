@@ -20,7 +20,7 @@ from app.extensions import db
 from app.models.ai_analysis import AIAnalysis
 from app.models.endpoint import Endpoint
 from app.models.finding import Finding, ScanEvent
-from app.models.integration import IntegrationConfig, IntelligenceRecord
+from app.models.integration import IntelligenceRecord
 from app.models.scan import Scan
 from app.models.target import Target
 from app.routes.auth import get_current_user, login_required, role_required
@@ -110,16 +110,14 @@ def targets() -> Any:
                 register_target(
                     name=request.form.get("name") or "",
                     base_url=request.form.get("base_url") or "",
-                    scope_mode=request.form.get("scope_mode") or "authorized_remote",
+                    scope_mode="auto",
                     allow_subdomains=bool(request.form.get("allow_subdomains")),
                     path_allowlist=allow_paths,
                     path_denylist=deny_paths,
-                    asset_criticality=request.form.get("asset_criticality") or "medium",
-                    data_sensitivity=request.form.get("data_sensitivity") or "internal",
-                    notes=request.form.get("notes") or "",
+                    notes="auto_classification",
                     settings=settings,
                 )
-                flash("Authorized target registered.", "success")
+                flash("Target registered.", "success")
             except (ValueError, ScopeViolationError) as exc:
                 flash(str(exc), "error")
             return redirect(url_for("dashboard.targets"))
@@ -131,21 +129,24 @@ def targets() -> Any:
                 flash("Selected target was not found.", "error")
                 return redirect(url_for("dashboard.targets"))
 
+            terms_accepted = bool(
+                request.form.get("accept_terms") or request.form.get("authorized_confirmed")
+            )
             checklist = {
-                "ownership_or_permission": bool(request.form.get("ack_ownership")),
-                "acceptable_use": bool(request.form.get("ack_acceptable_use")),
-                "exact_scope_reviewed": bool(request.form.get("ack_scope")),
-                "profile_impact_reviewed": bool(request.form.get("ack_profile")),
+                "ownership_or_permission": terms_accepted,
+                "acceptable_use": terms_accepted,
+                "exact_scope_reviewed": terms_accepted,
+                "profile_impact_reviewed": terms_accepted,
             }
             user = get_current_user()
             try:
                 scan = create_authorized_scan(
                     target=target,
                     profile=request.form.get("profile") or ScanProfile.PASSIVE.value,
-                    authorized_confirmed=bool(request.form.get("authorized_confirmed")),
+                    authorized_confirmed=terms_accepted,
                     acknowledgement_checklist=checklist,
                     authorized_by=user.username if user else "admin",
-                    acknowledgement_notes=request.form.get("acknowledgement_notes") or "",
+                    acknowledgement_notes="",
                     settings=settings,
                 )
                 runner = current_app.extensions["job_runner"]
@@ -153,19 +154,14 @@ def targets() -> Any:
                 launch_background_scan(
                     current_app._get_current_object(), runner, scan.id, ti_service
                 )
-                flash(f"Authorized scan #{scan.id} started.", "success")
+                flash(f"Scan #{scan.id} started.", "success")
                 return redirect(url_for("dashboard.scan_detail", scan_id=scan.id))
             except (AuthorizationError, ScopeViolationError, ValueError) as exc:
                 flash(str(exc), "error")
                 return redirect(url_for("dashboard.targets"))
 
     all_targets = Target.query.order_by(Target.created_at.desc()).all()
-    return render_template(
-        "dashboard/targets.html",
-        targets=all_targets,
-        local_lab_mode=settings.local_lab_mode,
-        local_lab_allowlist=settings.local_lab_allowlist,
-    )
+    return render_template("dashboard/targets.html", targets=all_targets)
 
 
 @dashboard_bp.route("/scans")
@@ -399,21 +395,11 @@ def finding_review_post(finding_id: int) -> Any:
 @login_required
 def settings_page() -> Any:
     settings = current_app.config["VULNDRISHTI_SETTINGS"]
-    ti_service = current_app.extensions["threat_intel_service"]
     ai_service = current_app.extensions["ai_service"]
 
     if request.method == "POST":
         user = get_current_user()
         action = request.form.get("action") or ""
-        if action == "test_provider":
-            if user is None or not user.has_role(UserRole.ADMINISTRATOR, UserRole.ANALYST):
-                flash("Insufficient role permissions to test providers.", "error")
-                return redirect(url_for("dashboard.settings_page")), 403
-            provider = request.form.get("provider_name") or ""
-            ok, msg = ti_service.test_provider_connection(provider, ai_service=ai_service)
-            flash(f"[{provider.upper()}] {msg}", "success" if ok else "warning")
-            return redirect(url_for("dashboard.settings_page"))
-
         if action == "purge_retention":
             if user is None or not user.has_role(UserRole.ADMINISTRATOR):
                 flash("Administrator role is required to run retention cleanup.", "error")
@@ -425,10 +411,8 @@ def settings_page() -> Any:
             )
             return redirect(url_for("dashboard.settings_page"))
 
-    configs = IntegrationConfig.query.order_by(IntegrationConfig.id.asc()).all()
     return render_template(
         "dashboard/settings.html",
-        configs=configs,
         settings=settings,
         ai_active_provider=ai_service.active_provider_name,
     )

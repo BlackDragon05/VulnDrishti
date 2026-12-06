@@ -1,126 +1,30 @@
 {% extends "base.html" %}
-{% block title %}API Keys & Integrations Settings{% endblock %}
+{% block title %}Settings{% endblock %}
 {% block content %}
-<h1>API Keys, Integrations &amp; Data Retention</h1>
-<p class="muted">
-  All external API keys are managed strictly through backend environment variables (<code>.env</code>) and are never stored in browser storage, logs, or reports. Missing keys or disabled providers never block local vulnerability scans.
-</p>
-
-<div class="card">
-  <h2>External Intelligence &amp; AI Providers</h2>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Provider</th>
-          <th>Status</th>
-          <th>API Key Requirement</th>
-          <th>Rate Limits &amp; Terms Notice</th>
-          <th>Last Check / Error</th>
-          <th>Connection Test</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for cfg in configs %}
-        <tr>
-          <td>
-            <strong>{{ cfg.display_name }}</strong><br>
-            <span class="muted">Category: {{ cfg.category }}</span><br>
-            {% if cfg.docs_url %}
-              <a href="{{ cfg.docs_url }}" target="_blank" rel="noopener noreferrer" style="font-size:0.82rem;">Documentation</a>
-            {% endif %}
-          </td>
-          <td>
-            {% if not cfg.enabled %}
-              <span class="badge badge-neutral">Disabled</span>
-            {% elif cfg.status == 'healthy' %}
-              <span class="badge badge-success">Enabled · Healthy</span>
-            {% elif cfg.status == 'missing_key' %}
-              <span class="badge badge-warn">Enabled · Key Missing</span>
-            {% elif cfg.status == 'error' %}
-              <span class="badge sev-high">Error</span>
-            {% else %}
-              <span class="badge badge-success">Enabled ({{ cfg.status }})</span>
-            {% endif %}
-          </td>
-          <td>
-            {% if cfg.auth_mode == 'none' %}
-              <span class="badge badge-success">No API Key Required (Public Service)</span>
-              <div class="muted" style="margin-top:0.25rem;">
-                <code>{{ cfg.provider_name }}</code> does not issue or use API keys. Controlled via <code>CRTSH_ENABLED</code> only.
-              </div>
-            {% elif cfg.auth_mode == 'optional' %}
-              {% if cfg.key_configured %}
-                <span class="badge badge-success">Optional Key Configured: Yes</span>
-              {% else %}
-                <span class="badge badge-neutral">Optional Key Configured: No (Public Tier Active)</span>
-              {% endif %}
-              <div class="muted" style="margin-top:0.25rem;">Set <code>NVD_API_KEY</code> in <code>.env</code> for higher throughput.</div>
-            {% else %}
-              {% if cfg.key_configured %}
-                <span class="badge badge-success">Key Configured: Yes (Backend Env Only)</span>
-              {% else %}
-                <span class="badge badge-warn">Key Configured: No</span>
-              {% endif %}
-              {% if cfg.provider_name == 'virustotal' %}
-                <div class="muted" style="margin-top:0.25rem;">Requires <code>VIRUSTOTAL_API_KEY</code> when enabled.</div>
-              {% elif cfg.provider_name == 'gemini' %}
-                <div class="muted" style="margin-top:0.25rem;">Requires <code>GEMINI_API_KEY</code> (active mode: <code>{{ ai_active_provider }}</code>).</div>
-              {% endif %}
-            {% endif %}
-          </td>
-          <td style="max-width:300px;">
-            <div>{{ cfg.rate_limit_note }}</div>
-            {% if cfg.terms_notice %}
-              <div class="muted" style="margin-top:0.25rem;"><strong>Notice:</strong> {{ cfg.terms_notice }}</div>
-            {% endif %}
-          </td>
-          <td style="max-width:240px;">
-            {% if cfg.last_success_at %}
-              <div>Last OK: {{ cfg.last_success_at.strftime('%Y-%m-%d %H:%M UTC') }}</div>
-            {% elif cfg.last_checked_at %}
-              <div>Checked: {{ cfg.last_checked_at.strftime('%Y-%m-%d %H:%M UTC') }}</div>
-            {% else %}
-              <span class="muted">Not tested yet</span>
-            {% endif %}
-            {% if cfg.last_error %}
-              <div style="color:var(--danger); font-size:0.82rem; margin-top:0.2rem;">{{ cfg.last_error }}</div>
-            {% endif %}
-          </td>
-          <td>
-            <form method="post" action="{{ url_for('dashboard.settings_page') }}">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <input type="hidden" name="action" value="test_provider">
-              <input type="hidden" name="provider_name" value="{{ cfg.provider_name }}">
-              <button type="submit" class="btn btn-sm">Test Connection</button>
-            </form>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
+<h1>System Settings</h1>
 
 <div class="grid grid-2">
   <div class="card">
-    <h2>AI Explanation Configuration</h2>
+    <h2>Explanation Assistant</h2>
     <ul>
-      <li><strong>Active Engine:</strong> <code>{{ ai_active_provider }}</code></li>
-      <li><strong>Configured Model:</strong> <code>{{ settings.gemini_model }}</code></li>
-      <li><strong>Offline Fallback:</strong> Always available when Gemini is disabled or unreachable.</li>
+      <li><strong>Active Mode:</strong> <code>{{ ai_active_provider }}</code></li>
+      <li><strong>Offline Fallback:</strong> Always available when AI services are disabled or unreachable.</li>
       <li><strong>Safety Controls:</strong> Evidence-only sanitized prompts; AI outputs cannot confirm findings or alter scope.</li>
     </ul>
   </div>
 
   <div class="card">
-    <h2>Data Retention &amp; Scope Safeguards</h2>
-    <p>Current retention window: <strong>{{ settings.data_retention_days }} days</strong>. Local Lab Mode: <strong>{{ 'Enabled' if settings.local_lab_mode else 'Disabled' }}</strong> (Allowlist: <code>{{ settings.local_lab_allowlist|join(', ') }}</code>).</p>
+    <h2>Data Retention &amp; Scope Controls</h2>
+    <p>Current retention window: <strong>{{ settings.data_retention_days }} days</strong>.</p>
+    {% if current_user and current_user.has_role('administrator') %}
     <form method="post" action="{{ url_for('dashboard.settings_page') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="purge_retention">
       <button type="submit" class="btn btn-danger">Run Retention Cleanup Now</button>
     </form>
+    {% else %}
+    <p class="muted">Retention cleanup is restricted to administrators.</p>
+    {% endif %}
   </div>
 </div>
 {% endblock %}
