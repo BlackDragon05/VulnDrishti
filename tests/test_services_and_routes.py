@@ -1,0 +1,224 @@
+"""Additional integration tests for ThreatIntelligenceService, ScanService, and dashboard/API routes."""
+
+from __future__ import annotations
+
+import httpx
+from app.core.enums import ScanProfile, ScopeMode
+from app.core.scope import ScopePolicy
+from app.extensions import db
+from app.integrations.cache import TTLCache
+from app.integrations.crtsh import CrtShProvider
+from app.integrations.manager import IntegrationManager
+from app.integrations.nvd import NvdProvider
+from app.integrations.virustotal import VirusTotalProvider
+from app.models import IntelligenceRecord, Scan, Target
+from app.services.scan_service import create_authorized_scan, execute_scan_sync
+from app.services.threat_intelligence_service import ThreatIntelligenceService
+from tests.conftest import build_lab_mock_transport
+
+
+def test_scope_policy_subdomain_allowlist_and_path_allowlist():
+    policy = ScopePolicy.from_base_url(
+        "https://example.org/",
+        scope_mode=ScopeMode.AUTHORIZED_REMOTE,
+        allow_subdomains=True,
+        path_allowlist=["/app", "/api"],
+        dns_resolver=lambda _h, _p: ["93.184.216.34"],
+    )
+    assert policy.is_url_in_scope("https://api.example.org/app/v1", resolve_dns=True) is True
+    assert policy.is_url_in_scope("https://api.example.org/other", resolve_dns=True) is False
+    assert policy.is_url_in_scope("https://example.org/app/logout", resolve_dns=True) is False
+
+
+def test_threat_intelligence_service_enriches_nvd_crtsh_and_virustotal(app):
+    with app.app_context():
+        settings = app.config["VULNDRISHTI_SETTINGS"]
+        cache = TTLCache(3600)
+        manager = IntegrationManager(settings)
+        manager.nvd = NvdProvider(
+            enabled=True,
+            cache=cache,
+            transport=httpx.MockTransport(
+                lambda _r: httpx.Response(
+                    200,
+                    json={
+                        "totalResults": 1,
+                        "vulnerabilities": [
+                            {
+                                "cve": {
+                                    "id": "CVE-2023-1234",
+                                    "descriptions": [{"lang": "en", "value": "Test CVE"}],
+                                    "metrics": {"cvssMetricV31": [{"cvssData": {"baseScore": 5.3}}]},
+                                    "weaknesses": [],
+                                    "references": [],
+                                }
+                            }
+                        ],
+                    },
+                )
+            ),
+        )
+        manager.crtsh = CrtShProvider(
+            enabled=True,
+            rate_limit_rps=100.0,
+            cache=cache,
+            transport=httpx.MockTransport(
+                lambda _r: httpx.Response(
+                    200,
+                    json=[
+                        {
+                            "common_name": "app.example.org",
+                            "name_value": "app.example.org\nstage.example.org",
+                            "issuer_name": "Test CA",
+                            "not_before": "2026-01-01T00:00:00",
+                            "not_after": "2027-01-01T00:00:00",
+                        }
+                    ],
+                )
+            ),
+        )
+        manager.virustotal = VirusTotalProvider(
+            enabled=True,
+            api_key="vt-mock-key-123456",
+            cache=cache,
+            transport=httpx.MockTransport(
+                lambda _r: httpx.Response(
+                    200,
+                    json={
+                        "data": {
+                            "attributes": {
+                                "reputation": 0,
+                                "last_analysis_stats": {
+                                    "malicious": 0,
+                                    "suspicious": 0,
+                                    "harmless": 50,
+                                    "undetected": 10,
+                                },
+                            }
+                        }
+                    },
+                )
+            ),
+        )
+        manager._providers = {
+            "nvd": manager.nvd,
+            "crtsh": manager.crtsh,
+            "virustotal": manager.virustotal,
+        }
+
+        ti_service = ThreatIntelligenceService(manager, cache_ttl_seconds=3600)
+        t = Target(name="Public Example", base_url="https://example.org/", scope_mode="authorized_remote")
+        db.session.add(t)
+        db.session.flush()
+        s = Scan(target_id=t.id, profile=ScanProfile.PASSIVE.value, authorized_confirmed=True, authorized_by="admin")
+        db.session.add(s)
+        db.session.commit()
+
+        findings, notes = ti_service.enrich_scan_results(
+            scan_id=s.id,
+            target_id=t.id,
+            target_url="https://example.org/",
+            technologies=[{"name": "nginx", "version": "1.24.0", "evidence_source": "header:server"}],
+        )
+        assert notes == []
+        check_ids = {f.check_id for f in findings}
+        assert "intel.nvd.nginx" in check_ids
+        assert "intel.crtsh.ct_candidates" in check_ids
+        assert "intel.virustotal.reputation" in check_ids
+        assert IntelligenceRecord.query.filter_by(scan_id=s.id).count() == 3
+
+
+def test_dashboard_and_api_end_to_end_flows(app, auth_client, csrf_token):
+    # Register target via API
+    t_resp = auth_client.post(
+        "/api/v1/targets",
+        headers={"X-CSRFToken": csrf_token},
+        json={
+            "name": "API Lab Target",
+            "base_url": "http://127.0.0.1:5050/",
+            "scope_mode": "local_lab",
+            "asset_criticality": "high",
+        },
+    )
+    assert t_resp.status_code == 201
+    target_id = t_resp.get_json()["id"]
+
+    # Create scan via API without starting async thread, then execute synchronously with mock transport
+    s_resp = auth_client.post(
+        "/api/v1/scans",
+        headers={"X-CSRFToken": csrf_token},
+        json={
+            "target_id": target_id,
+            "profile": "safe_active",
+            "authorized_confirmed": True,
+            "acknowledgement_checklist": {
+                "ownership_or_permission": True,
+                "acceptable_use": True,
+                "exact_scope_reviewed": True,
+                "profile_impact_reviewed": True,
+            },
+            "start_async": False,
+        },
+    )
+    assert s_resp.status_code == 201
+    scan_id = s_resp.get_json()["id"]
+
+    with app.app_context():
+        settings = app.config["VULNDRISHTI_SETTINGS"]
+        execute_scan_sync(
+            scan_id,
+            settings=settings,
+            transport=build_lab_mock_transport(),
+            threat_intel_service=None,
+            config_options={"skip_tls_socket_check": True, "skip_approved_backup_probe": True},
+        )
+
+    # Check Scan Details, Findings, Finding Details, AI Analysis API, and Manual Review API
+    assert auth_client.get(f"/scans/{scan_id}").status_code == 200
+    assert auth_client.get(f"/api/v1/scans/{scan_id}").status_code == 200
+    assert auth_client.get("/findings").status_code == 200
+
+    with app.app_context():
+        scan = db.session.get(Scan, scan_id)
+        finding_id = scan.findings[0].id
+
+    assert auth_client.get(f"/findings/{finding_id}").status_code == 200
+
+    ai_resp = auth_client.post(
+        f"/api/v1/findings/{finding_id}/analysis",
+        headers={"X-CSRFToken": csrf_token},
+    )
+    assert ai_resp.status_code == 200
+    assert ai_resp.get_json()["provider"] == "offline_fallback"
+
+    rev_resp = auth_client.post(
+        f"/api/v1/findings/{finding_id}/review",
+        headers={"X-CSRFToken": csrf_token},
+        json={"validation_status": "needs_manual_review", "manual_review_notes": "Checked in lab"},
+    )
+    assert rev_resp.status_code == 200
+    assert rev_resp.get_json()["validation_status"] == "needs_manual_review"
+
+    # Integration connection test (Gemini disabled -> offline fallback ready)
+    test_ai = auth_client.post(
+        "/api/v1/integrations/gemini/test",
+        headers={"X-CSRFToken": csrf_token},
+    )
+    assert test_ai.status_code == 200
+    assert test_ai.get_json()["ok"] is True
+
+    # Verify create_authorized_scan helper rejects missing checklist items
+    with app.app_context():
+        target = db.session.get(Target, target_id)
+        try:
+            create_authorized_scan(
+                target=target,
+                profile="passive",
+                authorized_confirmed=True,
+                acknowledgement_checklist={"ownership_or_permission": True},
+                authorized_by="admin",
+                settings=app.config["VULNDRISHTI_SETTINGS"],
+            )
+            raise AssertionError("Expected AuthorizationError")
+        except Exception as exc:
+            assert "Incomplete authorization checklist" in str(exc)
