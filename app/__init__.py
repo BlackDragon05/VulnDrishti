@@ -204,6 +204,11 @@ def create_app(
     @flask_app.cli.command("create-user")
     @click.option("--username", prompt=True, help="Username for the local user account.")
     @click.option(
+        "--email",
+        default="",
+        help="Optional email address for the local user account.",
+    )
+    @click.option(
         "--password",
         prompt=True,
         hide_input=True,
@@ -223,11 +228,14 @@ def create_app(
         default=False,
         help="Update password and role if the user already exists.",
     )
-    def create_user_cli(username: str, password: str, role: str, update: bool) -> None:
+    def create_user_cli(
+        username: str, email: str, password: str, role: str, update: bool
+    ) -> None:
         """Create or update a local VulnDrishti operator account."""
         from app.models.user import User
 
         clean_user = username.strip()
+        clean_email = email.strip().lower() or None
         if not clean_user:
             raise click.ClickException("Username cannot be empty.")
         if not password:
@@ -239,12 +247,19 @@ def create_app(
                 raise click.ClickException(f"User '{clean_user}' already exists.")
             existing.set_password(password)
             existing.role = role.lower()
+            if clean_email is not None:
+                existing.email = clean_email
             existing.is_active = True
             db.session.commit()
             click.echo(f"Updated user '{clean_user}' with role '{existing.role}'.")
             return
 
-        new_user = User(username=clean_user, role=role.lower(), is_active=True)
+        new_user = User(
+            username=clean_user,
+            email=clean_email,
+            role=role.lower(),
+            is_active=True,
+        )
         new_user.set_password(password)
         db.session.add(new_user)
         db.session.commit()

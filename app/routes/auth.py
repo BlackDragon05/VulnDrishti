@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import wraps
@@ -18,12 +19,16 @@ from flask import (
     session,
     url_for,
 )
+from sqlalchemy import func
 
 from app.core.enums import UserRole
 from app.extensions import db
 from app.models.user import User
 
 auth_bp = Blueprint("auth", __name__)
+
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,64}$")
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def get_current_user() -> User | None:
@@ -118,9 +123,12 @@ def login() -> Any:
         return redirect(url_for("dashboard.overview"))
 
     if request.method == "POST":
-        username = (request.form.get("username") or "").strip()
+        ident = (request.form.get("username") or "").strip()
         password = request.form.get("password") or ""
-        user = User.query.filter_by(username=username).first()
+        if "@" in ident:
+            user = User.query.filter(func.lower(User.email) == ident.lower()).first()
+        else:
+            user = User.query.filter_by(username=ident).first()
         if user is not None and user.is_active and user.check_password(password):
             session.clear()
             session["user_id"] = user.id
@@ -137,6 +145,66 @@ def login() -> Any:
         flash("Invalid username or password.", "error")
 
     return render_template("auth/login.html")
+
+
+@auth_bp.route("/register", methods=["GET", "POST"])
+def register() -> Any:
+    if get_current_user() is not None:
+        return redirect(url_for("dashboard.overview"))
+
+    if request.method == "POST":
+        username = (request.form.get("username") or "").strip()
+        email = (request.form.get("email") or "").strip().lower()
+        password = request.form.get("password") or ""
+        confirm_password = request.form.get("confirm_password") or ""
+
+        if not _USERNAME_RE.match(username):
+            flash(
+                "Username must be 3-64 characters (letters, numbers, '.', '-', or '_').",
+                "error",
+            )
+            return render_template("auth/register.html", username=username, email=email), 400
+
+        if not email or not _EMAIL_RE.match(email) or len(email) > 255:
+            flash("A valid email address is required.", "error")
+            return render_template("auth/register.html", username=username, email=email), 400
+
+        if len(password) < 6:
+            flash("Password must be at least 6 characters.", "error")
+            return render_template("auth/register.html", username=username, email=email), 400
+
+        if password != confirm_password:
+            flash("Passwords do not match.", "error")
+            return render_template("auth/register.html", username=username, email=email), 400
+
+        if User.query.filter(func.lower(User.username) == username.lower()).first() is not None:
+            flash("An account with that username already exists.", "error")
+            return render_template("auth/register.html", username=username, email=email), 400
+
+        if User.query.filter(func.lower(User.email) == email).first() is not None:
+            flash("An account with that email address already exists.", "error")
+            return render_template("auth/register.html", username=username, email=email), 400
+
+        # Self-registration always creates a normal 'analyst' account (never administrator).
+        new_user = User(
+            username=username,
+            email=email,
+            role=UserRole.ANALYST.value,
+            is_active=True,
+            last_login_at=datetime.now(UTC),
+        )
+        new_user.set_password(password)
+        db.session.add(new_user)
+        db.session.commit()
+
+        session.clear()
+        session["user_id"] = new_user.id
+        session["username"] = new_user.username
+        session["role"] = new_user.role
+        flash(f"Account created. Welcome, {new_user.username}!", "success")
+        return redirect(url_for("dashboard.overview"))
+
+    return render_template("auth/register.html", username="", email="")
 
 
 @auth_bp.route("/logout", methods=["POST"])

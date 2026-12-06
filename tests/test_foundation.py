@@ -174,3 +174,62 @@ def test_create_user_cli_and_analyst_rbac(app, client):
         == 403
     )
     assert client.post("/demo/seed", data={"csrf_token": csrf_tok}).status_code == 403
+
+
+def test_self_registration_requires_valid_email_and_assigns_analyst_role(app, client):
+    from app.models import User
+    from tests.conftest import extract_csrf_token
+
+    login_html = client.get("/login").get_data(as_text=True)
+    assert "Create Account" in login_html
+    assert "/register" in login_html
+
+    reg_page = client.get("/register")
+    assert reg_page.status_code == 200
+    reg_tok = extract_csrf_token(reg_page.get_data(as_text=True))
+
+    # Missing email is rejected with 400.
+    bad_no_email = client.post(
+        "/register",
+        data={
+            "csrf_token": reg_tok,
+            "username": "new_user_1",
+            "email": "",
+            "password": "Pass@1234",
+            "confirm_password": "Pass@1234",
+        },
+    )
+    assert bad_no_email.status_code == 400
+    assert "valid email address is required" in bad_no_email.get_data(as_text=True)
+
+    # Valid registration succeeds, sets role='analyst' (ignoring forged role param), and logs in.
+    ok_reg = client.post(
+        "/register",
+        data={
+            "csrf_token": reg_tok,
+            "username": "new_user_1",
+            "email": "User1@Example.com",
+            "password": "Pass@1234",
+            "confirm_password": "Pass@1234",
+            "role": "administrator",
+        },
+        follow_redirects=False,
+    )
+    assert ok_reg.status_code == 302
+    with app.app_context():
+        u = User.query.filter_by(username="new_user_1").first()
+        assert u is not None
+        assert u.email == "user1@example.com"
+        assert u.role == "analyst"
+
+    # Logout and verify user can sign in using their registered email as well.
+    dash_tok = extract_csrf_token(client.get("/targets").get_data(as_text=True))
+    client.post("/logout", data={"csrf_token": dash_tok})
+    login_tok = extract_csrf_token(client.get("/login").get_data(as_text=True))
+    email_login = client.post(
+        "/login",
+        data={"csrf_token": login_tok, "username": "user1@example.com", "password": "Pass@1234"},
+        follow_redirects=False,
+    )
+    assert email_login.status_code == 302
+    assert client.get("/").status_code == 200

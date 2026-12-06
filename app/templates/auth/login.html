@@ -9,7 +9,7 @@
     <form method="post" action="{{ url_for('auth.login', next=request.args.get('next', '')) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="form-row">
-        <label for="username">Username</label>
+        <label for="username">Username or Email</label>
         <input id="username" name="username" type="text" placeholder="Username" required autocomplete="username">
       </div>
       <div class="form-row">
@@ -18,6 +18,10 @@
       </div>
       <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center;">Sign In</button>
     </form>
+    <div style="text-align:center; margin-top:1.1rem; padding-top:0.9rem; border-top:1px solid var(--border-subtle);">
+      <span class="muted">New user?</span>
+      <a href="{{ url_for('auth.register') }}" style="font-weight:600; margin-left:0.3rem;">Create Account</a>
+    </div>
   </div>
 </div>
 {% endblock %}
