@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Scan History{% endblock %}
+{% block content %}
+<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; margin-bottom:1rem;">
+  <h1 style="margin:0;">Scan History</h1>
+  <div style="display:flex; gap:0.5rem;">
+    <a href="{{ url_for('dashboard.scan_compare') }}" class="btn">Compare Scans</a>
+    <a href="{{ url_for('dashboard.targets') }}" class="btn btn-primary">+ New Scan</a>
+  </div>
+</div>
+
+<div class="card">
+  <form method="get" action="{{ url_for('dashboard.scans') }}" class="grid grid-4" style="align-items:end;">
+    <div class="form-row" style="margin:0;">
+      <label for="f-q">Search Target / URL</label>
+      <input id="f-q" name="q" type="text" value="{{ q }}" placeholder="Filter by target or URL">
+    </div>
+    <div class="form-row" style="margin:0;">
+      <label for="f-status">Status</label>
+      <select id="f-status" name="status">
+        <option value="">All statuses</option>
+        {% for st in ['completed', 'running', 'queued', 'cancelled', 'paused', 'failed'] %}
+          <option value="{{ st }}" {% if status_filter == st %}selected{% endif %}>{{ st }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-row" style="margin:0;">
+      <label for="f-profile">Profile</label>
+      <select id="f-profile" name="profile">
+        <option value="">All profiles</option>
+        {% for pr in ['passive', 'safe_active', 'authenticated_lab', 'custom'] %}
+          <option value="{{ pr }}" {% if profile_filter == pr %}selected{% endif %}>{{ pr }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div style="display:flex; gap:0.5rem;">
+      <button type="submit" class="btn btn-primary">Filter</button>
+      <a href="{{ url_for('dashboard.scans') }}" class="btn">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  {% if scans %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Target</th>
+          <th>Profile</th>
+          <th>Status</th>
+          <th>Pages / Requests</th>
+          <th>Findings</th>
+          <th>Authorized</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in scans %}
+        <tr>
+          <td><a href="{{ url_for('dashboard.scan_detail', scan_id=s.id) }}">#{{ s.id }}</a></td>
+          <td><strong>{{ s.target.name if s.target else 'Unknown' }}</strong><br><span class="muted">{{ s.target.base_url if s.target else '' }}</span></td>
+          <td><span class="badge badge-neutral">{{ s.profile }}</span></td>
+          <td><span class="badge badge-neutral">{{ s.status }}</span> ({{ s.progress }}%)</td>
+          <td>{{ s.pages_crawled }} pages / {{ s.requests_sent }} req</td>
+          <td>{{ s.findings|length }}</td>
+          <td>{{ s.authorized_by }}</td>
+          <td style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+            <a href="{{ url_for('dashboard.scan_detail', scan_id=s.id) }}" class="btn btn-sm">Open</a>
+            <a href="{{ url_for('api.export_scan_html', scan_id=s.id) }}" class="btn btn-sm">HTML</a>
+            <a href="{{ url_for('api.export_scan_pdf', scan_id=s.id) }}" class="btn btn-sm">PDF</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="empty-state">No scans match the selected filters.</div>
+  {% endif %}
+</div>
+{% endblock %}

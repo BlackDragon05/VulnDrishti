@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}VulnDrishti{% endblock %} — Authorized Security Scanner</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+
+  {% macro severity_badge(sev) -%}
+    {%- set s = (sev or 'informational')|lower -%}
+    {%- if s == 'critical' -%}
+      <span class="badge sev-critical" aria-label="Severity Critical">&#9888; CRITICAL</span>
+    {%- elif s == 'high' -%}
+      <span class="badge sev-high" aria-label="Severity High">&#9650; HIGH</span>
+    {%- elif s == 'medium' -%}
+      <span class="badge sev-medium" aria-label="Severity Medium">&#9670; MEDIUM</span>
+    {%- elif s == 'low' -%}
+      <span class="badge sev-low" aria-label="Severity Low">&#9679; LOW</span>
+    {%- else -%}
+      <span class="badge sev-informational" aria-label="Severity Informational">&#8505; INFO</span>
+    {%- endif -%}
+  {%- endmacro %}
+
+  <header class="navbar" role="banner">
+    <div class="brand">
+      <span aria-hidden="true">&#128737;</span>
+      <a href="{{ url_for('dashboard.overview') }}" style="color: inherit;">VulnDrishti</a>
+      <span class="brand-badge">v{{ app_version }}</span>
+    </div>
+
+    {% if current_user %}
+    <nav class="nav-links" aria-label="Primary Navigation">
+      <a href="{{ url_for('dashboard.overview') }}" class="{% if request.endpoint == 'dashboard.overview' %}active{% endif %}">Overview</a>
+      <a href="{{ url_for('dashboard.targets') }}" class="{% if request.endpoint == 'dashboard.targets' %}active{% endif %}">Targets &amp; Scan</a>
+      <a href="{{ url_for('dashboard.scans') }}" class="{% if request.endpoint in ['dashboard.scans', 'dashboard.scan_detail'] %}active{% endif %}">Scan History</a>
+      <a href="{{ url_for('dashboard.scan_compare') }}" class="{% if request.endpoint == 'dashboard.scan_compare' %}active{% endif %}">Compare</a>
+      <a href="{{ url_for('dashboard.findings') }}" class="{% if request.endpoint in ['dashboard.findings', 'dashboard.finding_detail'] %}active{% endif %}">Findings</a>
+      <a href="{{ url_for('dashboard.settings_page') }}" class="{% if request.endpoint == 'dashboard.settings_page' %}active{% endif %}">API Keys &amp; Settings</a>
+      <form method="post" action="{{ url_for('auth.logout') }}" style="display:inline;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-sm" aria-label="Sign out {{ current_user.username }}">Sign out ({{ current_user.username }})</button>
+      </form>
+    </nav>
+    {% endif %}
+  </header>
+
+  <main id="main-content" class="container" role="main">
+    <div class="banner-warning" role="note">
+      <strong>Authorized Use Only:</strong> Run VulnDrishti exclusively against systems you own or have explicit written authorization to assess. Automated scans represent point-in-time assessments, not proof of complete security.
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <ul class="flash-list" aria-live="polite">
+          {% for category, msg in messages %}
+            <li class="flash flash-{{ category }}">{{ msg }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

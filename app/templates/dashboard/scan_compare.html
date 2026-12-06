@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Compare Scans{% endblock %}
+{% block content %}
+<h1>Scan Comparison (Fingerprint Diff)</h1>
+
+<div class="card">
+  <form method="get" action="{{ url_for('dashboard.scan_compare') }}" class="grid grid-4" style="align-items:end;">
+    <div class="form-row" style="margin:0;">
+      <label for="c-base">Baseline Scan</label>
+      <select id="c-base" name="baseline" required>
+        <option value="">Select baseline scan</option>
+        {% for s in scans %}
+          <option value="{{ s.id }}" {% if baseline_scan and baseline_scan.id == s.id %}selected{% endif %}>#{{ s.id }} — {{ s.target.name if s.target else '' }} ({{ s.profile }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-row" style="margin:0;">
+      <label for="c-curr">Current Scan</label>
+      <select id="c-curr" name="current" required>
+        <option value="">Select current scan</option>
+        {% for s in scans %}
+          <option value="{{ s.id }}" {% if current_scan and current_scan.id == s.id %}selected{% endif %}>#{{ s.id }} — {{ s.target.name if s.target else '' }} ({{ s.profile }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <button type="submit" class="btn btn-primary">Compare</button>
+    </div>
+  </form>
+</div>
+
+{% if comparison %}
+<div class="grid grid-4" style="margin-bottom:1.2rem;">
+  <div class="card"><div class="stat-label">New Findings</div><div class="stat-value" style="color:var(--sev-high);">{{ comparison.counts.new }}</div></div>
+  <div class="card"><div class="stat-label">Resolved Findings</div><div class="stat-value" style="color:var(--success);">{{ comparison.counts.resolved }}</div></div>
+  <div class="card"><div class="stat-label">Recurring Findings</div><div class="stat-value">{{ comparison.counts.recurring }}</div></div>
+</div>
+
+{% for bucket_label, bucket_items in [('New Findings', comparison.new), ('Resolved Findings', comparison.resolved), ('Recurring Findings', comparison.recurring)] %}
+<div class="card">
+  <h2>{{ bucket_label }} ({{ bucket_items|length }})</h2>
+  {% if bucket_items %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Severity</th><th>Title</th><th>Endpoint</th><th>Validation</th><th>Fingerprint</th></tr></thead>
+      <tbody>
+        {% for f in bucket_items %}
+        <tr>
+          <td>{{ severity_badge(f.severity) }}</td>
+          <td><a href="{{ url_for('dashboard.finding_detail', finding_id=f.id) }}">{{ f.title }}</a></td>
+          <td><code>{{ f.endpoint_url }}</code></td>
+          <td>{{ f.validation_status }}</td>
+          <td><code>{{ f.fingerprint[:12] }}...</code></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="empty-state">No {{ bucket_label|lower }} between these scans.</div>
+  {% endif %}
+</div>
+{% endfor %}
+{% else %}
+  <div class="card"><div class="empty-state">Select a baseline and current scan above to compare findings.</div></div>
+{% endif %}
+{% endblock %}

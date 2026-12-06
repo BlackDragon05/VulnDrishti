@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}Finding #{{ finding.id }}{% endblock %}
+{% block content %}
+<div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:1rem; margin-bottom:1rem;">
+  <div>
+    <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap; margin-bottom:0.4rem;">
+      {{ severity_badge(finding.severity) }}
+      <span class="badge badge-neutral">Confidence: {{ finding.confidence }}</span>
+      <span class="badge badge-warn">Validation: {{ finding.validation_status }}</span>
+      <span class="badge badge-neutral">Priority: {{ finding.priority_score }}/100</span>
+    </div>
+    <h1 style="margin:0;">{{ finding.title }}</h1>
+    <p class="muted" style="margin:0.2rem 0 0 0;">
+      <code>{{ finding.method }} {{ finding.endpoint_url }}</code>
+      {% if finding.parameter %} · Parameter: <code>{{ finding.parameter }}</code>{% endif %}
+      · <a href="{{ url_for('dashboard.scan_detail', scan_id=finding.scan_id) }}">Back to Scan #{{ finding.scan_id }}</a>
+    </p>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2>Technical Description &amp; Impact</h2>
+    <p>{{ finding.description }}</p>
+    <h3>Impact</h3>
+    <p>{{ finding.impact }}</p>
+    <h3>Remediation Guidance</h3>
+    <p>{{ finding.remediation }}</p>
+    <h3>References</h3>
+    <ul>
+      <li><strong>CWE:</strong> {{ finding.cwe_id or 'N/A' }}</li>
+      <li><strong>OWASP Category:</strong> {{ finding.owasp_category or 'N/A' }}</li>
+      <li><strong>OWASP WSTG:</strong> {{ finding.wstg_id or 'N/A' }}</li>
+      {% if finding.cve_ids_json %}
+        <li><strong>CVE Leads:</strong> {{ finding.cve_ids_json|join(', ') }}</li>
+      {% endif %}
+      {% for ref in finding.references_json %}
+        <li><a href="{{ ref }}" target="_blank" rel="noopener noreferrer">{{ ref }}</a></li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>Sanitized Evidence &amp; Priority Factors</h2>
+    <p class="muted">Secrets, cookies, auth headers, and raw response bodies are automatically redacted.</p>
+    <pre class="code-block">{{ finding.evidence_json | tojson(indent=2) }}</pre>
+    <h3>Deterministic Priority Breakdown</h3>
+    <pre class="code-block">{{ finding.priority_factors_json | tojson(indent=2) }}</pre>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+      <h2 style="margin:0;">AI-Assisted Explanation</h2>
+      <form method="post" action="{{ url_for('dashboard.finding_analyze_post', finding_id=finding.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-sm btn-primary">Generate Explanation</button>
+      </form>
+    </div>
+    {% if latest_ai %}
+      {% set out = latest_ai.structured_output_json %}
+      <p style="margin-top:0.7rem;">
+        <span class="badge badge-ai">{{ 'AI-generated' if latest_ai.provider != 'offline_fallback' else 'Rule-based Assistant' }}</span>
+        <span class="muted">Provider: {{ latest_ai.provider }} ({{ latest_ai.model }}) — advisory only; cannot alter validation status.</span>
+      </p>
+      <p><strong>Summary:</strong> {{ out.get('summary', '') }}</p>
+      <p><strong>Why it matters:</strong> {{ out.get('why_it_matters', '') }}</p>
+      <p><strong>Evidence interpretation:</strong> {{ out.get('evidence_interpretation', '') }}</p>
+      <p><strong>Confidence notes:</strong> {{ out.get('confidence_notes', '') }}</p>
+      <p><strong>Recommended fixes:</strong></p>
+      <ul>
+        {% for fix in out.get('recommended_fixes', []) %}<li>{{ fix }}</li>{% endfor %}
+      </ul>
+      <p><strong>Verification steps:</strong></p>
+      <ul>
+        {% for step in out.get('verification_steps', []) %}<li>{{ step }}</li>{% endfor %}
+      </ul>
+      <p><strong>Priority rationale:</strong> {{ out.get('priority_rationale', '') }}</p>
+    {% else %}
+      <p class="muted" style="margin-top:0.6rem;">No explanation generated yet. Click "Generate Explanation" to run Gemini (when enabled) or the offline rule-based assistant.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Manual Validation Review</h2>
+    <p class="muted">Only human operators can confirm or dismiss findings requiring manual review.</p>
+    <form method="post" action="{{ url_for('dashboard.finding_review_post', finding_id=finding.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-row">
+        <label for="rev-status">Validation Status</label>
+        <select id="rev-status" name="validation_status">
+          {% for v in validation_statuses %}
+            <option value="{{ v }}" {% if finding.validation_status == v %}selected{% endif %}>{{ v }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="checkbox-row">
+        <input id="rev-fp" name="is_false_positive" type="checkbox" value="1" {% if finding.is_false_positive %}checked{% endif %}>
+        <label for="rev-fp">Mark as False Positive</label>
+      </div>
+      <div class="form-row">
+        <label for="rev-notes">Reviewer Notes</label>
+        <textarea id="rev-notes" name="manual_review_notes" rows="3" placeholder="Document manual verification evidence or context">{{ finding.manual_review_notes }}</textarea>
+      </div>
+      <button type="submit" class="btn btn-primary">Save Manual Review</button>
+    </form>
+
+    {% if intel_records %}
+      <h3 style="margin-top:1.2rem;">External Intelligence Provenance</h3>
+      <ul>
+        {% for rec in intel_records %}
+          <li>
+            <strong>{{ rec.provider|upper }}</strong> ({{ rec.indicator_value }}) ·
+            Confidence: {{ rec.match_confidence }} ·
+            Retrieved: {{ rec.retrieved_at.strftime('%Y-%m-%d %H:%M UTC') if rec.retrieved_at else '' }}
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

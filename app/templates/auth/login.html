@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Sign In{% endblock %}
+{% block content %}
+<div style="max-width: 440px; margin: 2.5rem auto;">
+  <div class="card">
+    <h1>Sign in to VulnDrishti</h1>
+    <p class="muted">Local operator console for authorized vulnerability assessment.</p>
+    <form method="post" action="{{ url_for('auth.login', next=request.args.get('next', '')) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-row">
+        <label for="username">Username</label>
+        <input id="username" name="username" type="text" value="{{ default_username }}" required autocomplete="username">
+      </div>
+      <div class="form-row">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" required autocomplete="current-password">
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center;">Sign In</button>
+    </form>
+    {% if is_dev %}
+    <p class="muted" style="margin-top: 1rem;">
+      Development mode active. Configure credentials via <code>ADMIN_USERNAME</code> and <code>ADMIN_PASSWORD</code> / <code>ADMIN_PASSWORD_HASH</code> in <code>.env</code>.
+    </p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; margin-bottom:1rem;">
+  <div>
+    <h1 style="margin:0;">Security Assessment Overview</h1>
+    <p class="muted" style="margin:0.2rem 0 0 0;">Scope-controlled discovery, evidence-based validation, and prioritized remediation.</p>
+  </div>
+  <div style="display:flex; gap:0.6rem;">
+    <a href="{{ url_for('dashboard.targets') }}" class="btn btn-primary">+ Register Target / New Scan</a>
+    <form method="post" action="{{ url_for('dashboard.seed_demo') }}" style="display:inline;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn">Load Local Lab Demo Data</button>
+    </form>
+  </div>
+</div>
+
+<div class="grid grid-4" style="margin-bottom:1.2rem;">
+  <div class="card">
+    <div class="stat-label">Authorized Targets</div>
+    <div class="stat-value">{{ total_targets }}</div>
+  </div>
+  <div class="card">
+    <div class="stat-label">Total Scans</div>
+    <div class="stat-value">{{ total_scans }}</div>
+  </div>
+  <div class="card">
+    <div class="stat-label">Active Findings</div>
+    <div class="stat-value">{{ total_findings }}</div>
+  </div>
+  <div class="card">
+    <div class="stat-label">Critical / High</div>
+    <div class="stat-value">{{ sev_counts.get('critical', 0) + sev_counts.get('high', 0) }}</div>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2>Findings by Severity</h2>
+    <div style="display:flex; flex-wrap:wrap; gap:0.75rem; margin-top:0.8rem;">
+      <div>{{ severity_badge('critical') }} <strong>{{ sev_counts.get('critical', 0) }}</strong></div>
+      <div>{{ severity_badge('high') }} <strong>{{ sev_counts.get('high', 0) }}</strong></div>
+      <div>{{ severity_badge('medium') }} <strong>{{ sev_counts.get('medium', 0) }}</strong></div>
+      <div>{{ severity_badge('low') }} <strong>{{ sev_counts.get('low', 0) }}</strong></div>
+      <div>{{ severity_badge('informational') }} <strong>{{ sev_counts.get('informational', 0) }}</strong></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Risk Trend Across Recent Scans</h2>
+    {% if trend_points %}
+      <div class="trend-bars" role="img" aria-label="Findings trend across recent scans">
+        {% for pt in trend_points %}
+          {% set height_px = [14, [88, pt.total * 14]|min]|max %}
+          <div class="trend-col">
+            <span class="muted">{{ pt.total }}</span>
+            <div class="trend-bar" style="height: {{ height_px }}px;" title="{{ pt.label }}: {{ pt.total }} findings ({{ pt.actionable }} actionable)"></div>
+            <span class="muted" style="font-size:0.75rem;">#{{ pt.scan_id }}</span>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state">No scan history yet. Run your first authorized scan or load local lab demo data.</div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>Recent Scans</h2>
+  {% if recent_scans %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Scan</th>
+            <th>Target</th>
+            <th>Profile</th>
+            <th>Status</th>
+            <th>Progress</th>
+            <th>Findings</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in recent_scans %}
+          <tr>
+            <td><a href="{{ url_for('dashboard.scan_detail', scan_id=s.id) }}">#{{ s.id }}</a></td>
+            <td>{{ s.target.name if s.target else 'Unknown' }}<br><span class="muted">{{ s.target.base_url if s.target else '' }}</span></td>
+            <td><span class="badge badge-neutral">{{ s.profile }}</span></td>
+            <td><span class="badge badge-neutral">{{ s.status }}</span></td>
+            <td>{{ s.progress }}% ({{ s.pages_crawled }} pages)</td>
+            <td>{{ s.findings|length }}</td>
+            <td>
+              <a href="{{ url_for('dashboard.scan_detail', scan_id=s.id) }}" class="btn btn-sm">Details</a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      <p>No scans have been executed yet.</p>
+      <a href="{{ url_for('dashboard.targets') }}" class="btn btn-primary">Register Target &amp; Start Scan</a>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

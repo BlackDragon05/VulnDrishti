@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block title %}Targets & Authorization Gate{% endblock %}
+{% block content %}
+<h1>Targets &amp; Authorized Scan Launch</h1>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2>1. Register Authorized Target</h2>
+    <p class="muted">
+      Scope enforcement blocks private/loopback/metadata IPs in Remote Mode. Local Lab Mode ({{ 'Enabled' if local_lab_mode else 'Disabled' }}) allows only: <code>{{ local_lab_allowlist|join(', ') }}</code>.
+    </p>
+    <form method="post" action="{{ url_for('dashboard.targets') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="create_target">
+
+      <div class="form-row">
+        <label for="t-name">Target Name</label>
+        <input id="t-name" name="name" type="text" placeholder="e.g., Local Lab OWASP Juice Shop" required>
+      </div>
+      <div class="form-row">
+        <label for="t-url">Base URL (http/https only)</label>
+        <input id="t-url" name="base_url" type="url" placeholder="http://127.0.0.1:5050/" required>
+      </div>
+      <div class="grid grid-2">
+        <div class="form-row">
+          <label for="t-mode">Scope Mode</label>
+          <select id="t-mode" name="scope_mode">
+            <option value="local_lab">Local Lab Mode (allowlisted localhost only)</option>
+            <option value="authorized_remote">Authorized Remote Mode (public hosts only)</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="t-crit">Asset Criticality</label>
+          <select id="t-crit" name="asset_criticality">
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium" selected>Medium</option>
+            <option value="low">Low</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-2">
+        <div class="form-row">
+          <label for="t-sens">Data Sensitivity</label>
+          <select id="t-sens" name="data_sensitivity">
+            <option value="restricted">Restricted</option>
+            <option value="confidential">Confidential</option>
+            <option value="internal" selected>Internal</option>
+            <option value="public">Public</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="t-allow">Path Allowlist (optional, comma-separated)</label>
+          <input id="t-allow" name="path_allowlist" type="text" placeholder="/app, /api">
+        </div>
+      </div>
+      <div class="form-row">
+        <label for="t-deny">Extra Path Denylist (logout/delete/payment excluded by default)</label>
+        <input id="t-deny" name="path_denylist" type="text" placeholder="/admin-danger">
+      </div>
+      <div class="checkbox-row">
+        <input id="t-sub" name="allow_subdomains" type="checkbox" value="1">
+        <label for="t-sub">Allow subdomains under target host (unchecked = exact host only)</label>
+      </div>
+      <div class="form-row">
+        <label for="t-notes">Scope Notes</label>
+        <textarea id="t-notes" name="notes" rows="2" placeholder="Optional authorization reference or ticket ID"></textarea>
+      </div>
+      <button type="submit" class="btn btn-primary">Register Target</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>2. Authorization Gate &amp; Start Scan</h2>
+    {% if targets %}
+    <form method="post" action="{{ url_for('dashboard.targets') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="start_scan">
+
+      <div class="form-row">
+        <label for="s-target">Select Registered Target</label>
+        <select id="s-target" name="target_id" required>
+          {% for t in targets %}
+            <option value="{{ t.id }}">{{ t.name }} ({{ t.base_url }}) [{{ t.scope_mode }}]</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-row">
+        <label for="s-profile">Scan Profile</label>
+        <select id="s-profile" name="profile">
+          <option value="passive" selected>Passive (Default — discovery + passive header/cookie/TLS checks only)</option>
+          <option value="safe_active">Safe Active (Opt-in — harmless SQLi/XSS/CSRF/OpenRedirect probes)</option>
+          <option value="authenticated_lab">Authenticated Lab (Opt-in — local lab identities &amp; checks)</option>
+          <option value="custom">Custom (Explicit check selection)</option>
+        </select>
+      </div>
+
+      <fieldset style="border:1px solid var(--border-subtle); border-radius:8px; padding:0.9rem; margin-bottom:0.9rem;">
+        <legend style="font-weight:700; padding:0 0.4rem;">Mandatory Authorization Checklist</legend>
+        <div class="checkbox-row">
+          <input id="ack1" name="ack_ownership" type="checkbox" value="1" required>
+          <label for="ack1">I own this target or possess explicit written permission to test it.</label>
+        </div>
+        <div class="checkbox-row">
+          <input id="ack2" name="ack_acceptable_use" type="checkbox" value="1" required>
+          <label for="ack2">I accept VulnDrishti's acceptable-use policy (no DoS, brute force, or data extraction).</label>
+        </div>
+        <div class="checkbox-row">
+          <input id="ack3" name="ack_scope" type="checkbox" value="1" required>
+          <label for="ack3">I verified exact host, port, and path exclusions for this assessment.</label>
+        </div>
+        <div class="checkbox-row">
+          <input id="ack4" name="ack_profile" type="checkbox" value="1" required>
+          <label for="ack4">I reviewed the chosen scan profile impact and authorized context.</label>
+        </div>
+        <div class="checkbox-row" style="margin-top:0.6rem; border-top:1px solid var(--border-subtle); padding-top:0.55rem;">
+          <input id="ack-confirm" name="authorized_confirmed" type="checkbox" value="1" required>
+          <label for="ack-confirm"><strong>Confirm authorization audit record and launch scan</strong></label>
+        </div>
+      </fieldset>
+
+      <div class="form-row">
+        <label for="s-notes">Authorization Reference / Notes</label>
+        <input id="s-notes" name="acknowledgement_notes" type="text" placeholder="e.g., Local lab authorization / Academic Demo">
+      </div>
+      <button type="submit" class="btn btn-primary">Launch Authorized Scan</button>
+    </form>
+    {% else %}
+      <div class="empty-state">Register a target on the left before launching a scan.</div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>Registered Targets</h2>
+  {% if targets %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Base URL</th>
+            <th>Scope Mode</th>
+            <th>Criticality / Sensitivity</th>
+            <th>Scans</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in targets %}
+          <tr>
+            <td><strong>{{ t.name }}</strong></td>
+            <td><code>{{ t.base_url }}</code></td>
+            <td><span class="badge badge-neutral">{{ t.scope_mode }}</span></td>
+            <td>{{ t.asset_criticality }} / {{ t.data_sensitivity }}</td>
+            <td>{{ t.scans|length }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">No targets registered yet.</div>
+  {% endif %}
+</div>
+{% endblock %}

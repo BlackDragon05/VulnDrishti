@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Findings{% endblock %}
+{% block content %}
+<h1>Findings Explorer</h1>
+
+<div class="card">
+  <form method="get" action="{{ url_for('dashboard.findings') }}" class="grid grid-4" style="align-items:end;">
+    <div class="form-row" style="margin:0;">
+      <label for="q-search">Search Title / URL / CWE</label>
+      <input id="q-search" name="q" type="text" value="{{ q }}" placeholder="e.g. CWE-79, /search">
+    </div>
+    <div class="form-row" style="margin:0;">
+      <label for="q-sev">Severity</label>
+      <select id="q-sev" name="severity">
+        <option value="">All severities</option>
+        {% for s in severities %}
+          <option value="{{ s }}" {% if severity_filter == s %}selected{% endif %}>{{ s|title }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-row" style="margin:0;">
+      <label for="q-val">Validation Status</label>
+      <select id="q-val" name="validation_status">
+        <option value="">All statuses</option>
+        {% for v in validation_statuses %}
+          <option value="{{ v }}" {% if status_filter == v %}selected{% endif %}>{{ v }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div style="display:flex; gap:0.5rem;">
+      <button type="submit" class="btn btn-primary">Filter</button>
+      <a href="{{ url_for('dashboard.findings') }}" class="btn">Reset</a>
+    </div>
+  </form>
+</div>
+
+{% if grouped_findings %}
+  {% for sev, items in grouped_findings.items() %}
+  <div class="card">
+    <h2 style="display:flex; align-items:center; gap:0.6rem;">
+      {{ severity_badge(sev) }}
+      <span>({{ items|length }} on this page)</span>
+    </h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Title</th>
+            <th>Category</th>
+            <th>Endpoint</th>
+            <th>Confidence</th>
+            <th>Validation</th>
+            <th>Priority</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for f in items %}
+          <tr>
+            <td>
+              <a href="{{ url_for('dashboard.finding_detail', finding_id=f.id) }}">{{ f.title }}</a>
+              {% if f.is_false_positive %}<span class="badge badge-neutral">False Positive</span>{% endif %}
+            </td>
+            <td><code>{{ f.category }}</code></td>
+            <td><code>{{ f.method }} {{ f.endpoint_url }}</code></td>
+            <td>{{ f.confidence }}</td>
+            <td><span class="badge badge-neutral">{{ f.validation_status }}</span></td>
+            <td><strong>{{ f.priority_score }}</strong>/100</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endfor %}
+
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-top:1rem;">
+    <span class="muted">Page {{ pagination.page }} of {{ pagination.pages }} ({{ pagination.total }} total findings)</span>
+    <div style="display:flex; gap:0.5rem;">
+      {% if pagination.has_prev %}
+        <a class="btn btn-sm" href="{{ url_for('dashboard.findings', page=pagination.prev_num, severity=severity_filter, validation_status=status_filter, q=q) }}">Previous</a>
+      {% endif %}
+      {% if pagination.has_next %}
+        <a class="btn btn-sm" href="{{ url_for('dashboard.findings', page=pagination.next_num, severity=severity_filter, validation_status=status_filter, q=q) }}">Next</a>
+      {% endif %}
+    </div>
+  </div>
+{% else %}
+  <div class="card"><div class="empty-state">No findings match the active filter criteria.</div></div>
+{% endif %}
+{% endblock %}

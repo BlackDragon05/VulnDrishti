@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}Scan #{{ scan.id }} Details{% endblock %}
+{% block content %}
+<div data-live-scan-id="{{ scan.id }}" data-scan-status="{{ scan.status }}" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; margin-bottom:1rem;">
+  <div>
+    <h1 style="margin:0;">Scan #{{ scan.id }} — {{ scan.target.name if scan.target else 'Target' }}</h1>
+    <p class="muted" style="margin:0.2rem 0 0 0;"><code>{{ scan.target.base_url if scan.target else '' }}</code> · Profile: <strong>{{ scan.profile }}</strong> · Authorized by: <strong>{{ scan.authorized_by }}</strong></p>
+  </div>
+  <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+    {% if scan.status in ['queued', 'running', 'pending'] %}
+    <form method="post" action="{{ url_for('dashboard.scan_cancel_post', scan_id=scan.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-danger">Cancel Scan</button>
+    </form>
+    {% endif %}
+    <a href="{{ url_for('api.export_scan_html', scan_id=scan.id) }}" class="btn">Export HTML</a>
+    <a href="{{ url_for('api.export_scan_pdf', scan_id=scan.id) }}" class="btn">Export PDF</a>
+    <a href="{{ url_for('api.export_scan_json', scan_id=scan.id) }}" class="btn">Export JSON</a>
+    <form method="post" action="{{ url_for('dashboard.scan_delete_post', scan_id=scan.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-danger">Delete</button>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.6rem;">
+    <div>Status: <span id="scan-status-badge" class="badge badge-neutral">{{ scan.status }}</span></div>
+    <div>Progress: <strong id="scan-progress-text">{{ scan.progress }}%</strong> · Pages: <strong id="scan-pages-crawled">{{ scan.pages_crawled }}</strong> · Requests: <strong id="scan-requests-sent">{{ scan.requests_sent }}</strong></div>
+  </div>
+  <div class="progress-bar-bg" role="progressbar" aria-valuenow="{{ scan.progress }}" aria-valuemin="0" aria-valuemax="100">
+    <div id="scan-progress-fill" class="progress-bar-fill" style="width: {{ scan.progress }}%;"></div>
+  </div>
+  {% if scan.error_summary %}
+    <p style="color:var(--danger); margin-top:0.7rem;"><strong>Error Summary:</strong> {{ scan.error_summary }}</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+    <h2 style="margin:0;">Executive Summary</h2>
+    <form method="post" action="{{ url_for('dashboard.scan_summary_post', scan_id=scan.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-sm btn-primary">Generate Summary</button>
+    </form>
+  </div>
+  {% if ai_summary %}
+    {% set out = ai_summary.structured_output_json %}
+    <p style="margin-top:0.75rem;">
+      <span class="badge badge-ai">{{ 'AI-generated' if ai_summary.provider != 'offline_fallback' else 'Rule-based Assistant' }}</span>
+      <span class="muted">Provider: {{ ai_summary.provider }} ({{ ai_summary.model }})</span>
+    </p>
+    <p>{{ out.get('executive_summary', '') }}</p>
+    <p class="muted">{{ out.get('uncertainty_and_limits', '') }}</p>
+  {% else %}
+    <p class="muted" style="margin-top:0.6rem;">No summary generated yet. Click "Generate Summary" to create one using Gemini (if enabled) or the offline rule-based assistant.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Findings ({{ findings|length }})</h2>
+  {% if findings %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Severity</th>
+          <th>Title</th>
+          <th>Endpoint</th>
+          <th>Confidence</th>
+          <th>Validation</th>
+          <th>Priority</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in findings %}
+        <tr>
+          <td>{{ severity_badge(f.severity) }}</td>
+          <td><a href="{{ url_for('dashboard.finding_detail', finding_id=f.id) }}">{{ f.title }}</a></td>
+          <td><code>{{ f.method }} {{ f.endpoint_url }}</code></td>
+          <td>{{ f.confidence }}</td>
+          <td><span class="badge badge-neutral">{{ f.validation_status }}</span></td>
+          <td>{{ f.priority_score }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="empty-state">No findings recorded for this scan yet.</div>
+  {% endif %}
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2>Discovered Endpoints &amp; Forms ({{ endpoints|length }})</h2>
+    {% if endpoints %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>URL</th><th>Status</th><th>Source</th><th>Forms / Params</th></tr>
+        </thead>
+        <tbody>
+          {% for ep in endpoints %}
+          <tr>
+            <td><code>{{ ep.normalized_url }}</code></td>
+            <td>{{ ep.status_code or '-' }}</td>
+            <td>{{ ep.source }}</td>
+            <td>{{ ep.forms_json|length }} form(s), {{ ep.params_json|length }} param(s)</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      <div class="empty-state">No endpoints discovered yet.</div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Scan Events &amp; External Intelligence ({{ events|length }})</h2>
+    {% if intel_records %}
+      <div style="margin-bottom:0.8rem;">
+        <strong>External Intelligence Records:</strong>
+        <ul>
+          {% for rec in intel_records %}
+            <li><strong>{{ rec.provider|upper }}</strong> ({{ rec.indicator_type }}: <code>{{ rec.indicator_value }}</code>) — retrieved {{ rec.retrieved_at.strftime('%Y-%m-%d %H:%M UTC') if rec.retrieved_at else '' }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+    {% if events %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Level</th><th>Type</th><th>Message</th></tr></thead>
+        <tbody>
+          {% for ev in events %}
+          <tr>
+            <td><span class="badge badge-neutral">{{ ev.level }}</span></td>
+            <td><code>{{ ev.event_type }}</code></td>
+            <td>{{ ev.message }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      <div class="empty-state">No scan events logged.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
