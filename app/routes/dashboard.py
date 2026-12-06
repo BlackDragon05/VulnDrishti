@@ -164,6 +164,20 @@ def targets() -> Any:
     return render_template("dashboard/targets.html", targets=all_targets)
 
 
+@dashboard_bp.route("/targets/<int:target_id>/delete", methods=["POST"])
+@role_required(UserRole.ADMINISTRATOR, UserRole.ANALYST)
+def target_delete_post(target_id: int) -> Any:
+    target = db.session.get(Target, target_id)
+    if target is not None:
+        target_name = target.name
+        for sc in list(target.scans):
+            cancel_scan(sc)
+        db.session.delete(target)
+        db.session.commit()
+        flash(f"Target '{target_name}' and its associated scans removed.", "info")
+    return redirect(url_for("dashboard.targets"))
+
+
 @dashboard_bp.route("/scans")
 @login_required
 def scans() -> Any:
@@ -274,9 +288,23 @@ def scan_cancel_post(scan_id: int) -> Any:
 def scan_delete_post(scan_id: int) -> Any:
     scan = db.session.get(Scan, scan_id)
     if scan is not None:
+        cancel_scan(scan)
         db.session.delete(scan)
         db.session.commit()
-        flash(f"Scan #{scan_id} deleted.", "info")
+        flash(f"Scan #{scan_id} removed from history.", "info")
+    return redirect(url_for("dashboard.scans"))
+
+
+@dashboard_bp.route("/scans/clear", methods=["POST"])
+@role_required(UserRole.ADMINISTRATOR, UserRole.ANALYST)
+def scans_clear_post() -> Any:
+    all_scans = Scan.query.all()
+    count = len(all_scans)
+    for sc in all_scans:
+        cancel_scan(sc)
+        db.session.delete(sc)
+    db.session.commit()
+    flash(f"Cleared {count} scan(s) from scan history.", "info")
     return redirect(url_for("dashboard.scans"))
 
 

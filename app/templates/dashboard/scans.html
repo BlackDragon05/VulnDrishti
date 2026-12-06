@@ -3,8 +3,14 @@
 {% block content %}
 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; margin-bottom:1rem;">
   <h1 style="margin:0;">Scan History</h1>
-  <div style="display:flex; gap:0.5rem;">
+  <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
     <a href="{{ url_for('dashboard.scan_compare') }}" class="btn">Compare Scans</a>
+    {% if scans and current_user and current_user.has_role('administrator', 'analyst') %}
+    <form method="post" action="{{ url_for('dashboard.scans_clear_post') }}" style="display:inline;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-danger">Clear History</button>
+    </form>
+    {% endif %}
     <a href="{{ url_for('dashboard.targets') }}" class="btn btn-primary">+ New Scan</a>
   </div>
 </div>
@@ -70,6 +76,12 @@
             <a href="{{ url_for('dashboard.scan_detail', scan_id=s.id) }}" class="btn btn-sm">Open</a>
             <a href="{{ url_for('api.export_scan_html', scan_id=s.id) }}" class="btn btn-sm">HTML</a>
             <a href="{{ url_for('api.export_scan_pdf', scan_id=s.id) }}" class="btn btn-sm">PDF</a>
+            {% if current_user and current_user.has_role('administrator', 'analyst') %}
+            <form method="post" action="{{ url_for('dashboard.scan_delete_post', scan_id=s.id) }}" style="display:inline;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-sm btn-danger">Remove</button>
+            </form>
+            {% endif %}
           </td>
         </tr>
         {% endfor %}

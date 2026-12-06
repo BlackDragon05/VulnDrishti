@@ -79,7 +79,7 @@ def create_target() -> Any:
         target = register_target(
             name=str(data.get("name") or ""),
             base_url=str(data.get("base_url") or ""),
-            scope_mode=str(data.get("scope_mode") or "authorized_remote"),
+            scope_mode=str(data.get("scope_mode") or "auto"),
             allow_subdomains=bool(data.get("allow_subdomains", False)),
             path_allowlist=list(data.get("path_allowlist") or []),
             path_denylist=list(data.get("path_denylist") or []),
@@ -102,6 +102,19 @@ def create_target() -> Any:
         ),
         201,
     )
+
+
+@api_bp.delete("/targets/<int:target_id>")
+@role_required(UserRole.ADMINISTRATOR, UserRole.ANALYST)
+def delete_target_api(target_id: int) -> Any:
+    target = db.session.get(Target, target_id)
+    if target is None:
+        return _api_error("not_found", "Target not found.", 404)
+    for sc in list(target.scans):
+        cancel_scan(sc)
+    db.session.delete(target)
+    db.session.commit()
+    return jsonify({"deleted": True, "id": target_id})
 
 
 @api_bp.get("/scans")
@@ -205,9 +218,22 @@ def delete_scan_api(scan_id: int) -> Any:
     scan = db.session.get(Scan, scan_id)
     if scan is None:
         return _api_error("not_found", "Scan not found.", 404)
+    cancel_scan(scan)
     db.session.delete(scan)
     db.session.commit()
     return jsonify({"deleted": True, "id": scan_id})
+
+
+@api_bp.delete("/scans")
+@role_required(UserRole.ADMINISTRATOR, UserRole.ANALYST)
+def clear_scans_api() -> Any:
+    all_scans = Scan.query.all()
+    count = len(all_scans)
+    for sc in all_scans:
+        cancel_scan(sc)
+        db.session.delete(sc)
+    db.session.commit()
+    return jsonify({"cleared": True, "deleted_count": count})
 
 
 @api_bp.get("/scans/<int:scan_id>/export.json")

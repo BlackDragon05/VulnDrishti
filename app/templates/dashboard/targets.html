@@ -99,6 +99,7 @@
             <th>Name</th>
             <th>Base URL</th>
             <th>Scans</th>
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -107,6 +108,16 @@
             <td><strong>{{ t.name }}</strong></td>
             <td><code>{{ t.base_url }}</code></td>
             <td>{{ t.scans|length }}</td>
+            <td>
+              {% if current_user and current_user.has_role('administrator', 'analyst') %}
+              <form method="post" action="{{ url_for('dashboard.target_delete_post', target_id=t.id) }}" style="display:inline;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sm btn-danger">Remove</button>
+              </form>
+              {% else %}
+              <span class="muted">Read-only</span>
+              {% endif %}
+            </td>
           </tr>
           {% endfor %}
         </tbody>

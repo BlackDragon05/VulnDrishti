@@ -319,3 +319,106 @@ def test_simplified_ui_logo_terms_no_banner_and_hidden_api_keys(app, auth_client
     assert "NVD_API_KEY" not in settings_html
     assert "VIRUSTOTAL_API_KEY" not in settings_html
     assert "GEMINI_API_KEY" not in settings_html
+
+
+def test_remove_scan_history_and_target_controls(app, auth_client, csrf_token):
+    from app.models import User
+    from tests.conftest import extract_csrf_token
+
+    # Create a normal analyst user and verify they can remove scans and targets.
+    with app.app_context():
+        analyst = User(username="normal_analyst", role="analyst", is_active=True)
+        analyst.set_password("analyst-pass-123")
+        viewer = User(username="readonly_viewer", role="viewer", is_active=True)
+        viewer.set_password("viewer-pass-123")
+        db.session.add_all([analyst, viewer])
+        db.session.commit()
+
+    analyst_client = app.test_client()
+    login_page = analyst_client.get("/login").get_data(as_text=True)
+    login_tok = extract_csrf_token(login_page)
+    analyst_client.post(
+        "/login",
+        data={"csrf_token": login_tok, "username": "normal_analyst", "password": "analyst-pass-123"},
+    )
+    a_tok = extract_csrf_token(analyst_client.get("/targets").get_data(as_text=True))
+
+    # Create 2 targets and 2 scans via API as analyst.
+    t1 = analyst_client.post(
+        "/api/v1/targets",
+        headers={"X-CSRFToken": a_tok},
+        json={"name": "Target One", "base_url": "http://127.0.0.1:5050/"},
+    ).get_json()["id"]
+    t2 = analyst_client.post(
+        "/api/v1/targets",
+        headers={"X-CSRFToken": a_tok},
+        json={"name": "Target Two", "base_url": "http://localhost:5050/"},
+    ).get_json()["id"]
+
+    checklist = {
+        "ownership_or_permission": True,
+        "acceptable_use": True,
+        "exact_scope_reviewed": True,
+        "profile_impact_reviewed": True,
+    }
+    s1 = analyst_client.post(
+        "/api/v1/scans",
+        headers={"X-CSRFToken": a_tok},
+        json={"target_id": t1, "authorized_confirmed": True, "acknowledgement_checklist": checklist, "start_async": False},
+    ).get_json()["id"]
+    s2 = analyst_client.post(
+        "/api/v1/scans",
+        headers={"X-CSRFToken": a_tok},
+        json={"target_id": t2, "authorized_confirmed": True, "acknowledgement_checklist": checklist, "start_async": False},
+    ).get_json()["id"]
+
+    # Scan history page shows Clear History and Remove buttons.
+    scans_html = analyst_client.get("/scans").get_data(as_text=True)
+    assert "Clear History" in scans_html
+    assert f"/scans/{s1}/delete" in scans_html
+
+    # 1. Remove single scan via UI form.
+    del_s1 = analyst_client.post(
+        f"/scans/{s1}/delete",
+        data={"csrf_token": a_tok},
+        follow_redirects=True,
+    )
+    assert del_s1.status_code == 200
+    with app.app_context():
+        assert db.session.get(Scan, s1) is None
+        assert db.session.get(Scan, s2) is not None
+
+    # 2. Clear remaining scan history via UI form.
+    clear_resp = analyst_client.post(
+        "/scans/clear",
+        data={"csrf_token": a_tok},
+        follow_redirects=True,
+    )
+    assert clear_resp.status_code == 200
+    with app.app_context():
+        assert Scan.query.count() == 0
+
+    # 3. Remove target via UI form and via DELETE API.
+    del_t1 = analyst_client.post(
+        f"/targets/{t1}/delete",
+        data={"csrf_token": a_tok},
+        follow_redirects=True,
+    )
+    assert del_t1.status_code == 200
+    del_t2 = analyst_client.delete(f"/api/v1/targets/{t2}", headers={"X-CSRFToken": a_tok})
+    assert del_t2.status_code == 200
+    assert del_t2.get_json()["deleted"] is True
+    with app.app_context():
+        assert Target.query.count() == 0
+
+    # 4. Viewer role cannot clear scans or delete targets.
+    viewer_client = app.test_client()
+    v_login_tok = extract_csrf_token(viewer_client.get("/login").get_data(as_text=True))
+    viewer_client.post(
+        "/login",
+        data={"csrf_token": v_login_tok, "username": "readonly_viewer", "password": "viewer-pass-123"},
+    )
+    v_tok = extract_csrf_token(viewer_client.get("/targets").get_data(as_text=True))
+    assert viewer_client.post("/scans/clear", data={"csrf_token": v_tok}).status_code == 403
+    assert viewer_client.delete("/api/v1/scans", headers={"X-CSRFToken": v_tok}).status_code == 403
+    assert viewer_client.delete("/api/v1/targets/1", headers={"X-CSRFToken": v_tok}).status_code == 403
