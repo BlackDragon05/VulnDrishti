@@ -65,6 +65,9 @@ ignore = [
 "tests/**/*.py" = ["S101", "S105", "S106", "S108"]
 "scripts/local_lab_app.py" = ["S105", "S106", "S608", "S201"]
 
+[tool.vercel]
+entrypoint = "api.index:app"
+
 [tool.bandit]
 exclude_dirs = ["tests", ".venv", "scripts/local_lab_app.py"]
 skips = ["B101"]
