@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -391,8 +392,20 @@ def launch_background_scan(
     scan_id: int,
     threat_intel_service: Any | None = None,
 ) -> None:
-    """Dispatch a scan to the abstracted background job runner."""
+    """Dispatch a scan via background thread locally, or inline on serverless runtimes."""
     settings: RuntimeSettings = app.config["VULNDRISHTI_SETTINGS"]
+
+    if os.getenv("VERCEL", "").strip().lower() in {"1", "true", "yes"}:
+        with app.app_context():
+            try:
+                execute_scan_sync(
+                    scan_id,
+                    settings=settings,
+                    threat_intel_service=threat_intel_service,
+                )
+            except Exception:
+                logger.debug("Serverless scan %s ended after persisting failure state", scan_id)
+        return
 
     def _task(cancel_event: threading.Event) -> None:
         with app.app_context():

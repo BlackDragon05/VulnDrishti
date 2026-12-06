@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 from typing import Literal
 
@@ -106,19 +107,29 @@ def _env_bool(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _default_sqlite_uri() -> str:
-    instance_dir = BASE_DIR / "instance"
+def _is_vercel_runtime() -> bool:
+    return os.getenv("VERCEL", "").strip().lower() in {"1", "true", "yes"}
+
+
+def _default_sqlite_uri(is_vercel: bool = False) -> str:
+    if is_vercel:
+        instance_dir = Path(tempfile.gettempdir()) / "vulndrishti_instance"
+    else:
+        instance_dir = BASE_DIR / "instance"
     instance_dir.mkdir(parents=True, exist_ok=True)
     db_path = (instance_dir / "vulndrishti.db").as_posix()
     return f"sqlite:///{db_path}"
 
 
-def _resolve_db_uri(raw_url: str | None) -> str:
+def _resolve_db_uri(raw_url: str | None, is_vercel: bool = False) -> str:
     if not raw_url:
-        return _default_sqlite_uri()
+        return _default_sqlite_uri(is_vercel=is_vercel)
+    if raw_url.startswith("postgres://"):
+        return "postgresql://" + raw_url.removeprefix("postgres://")
     if raw_url.startswith("sqlite:///") and not raw_url.startswith("sqlite:////"):
         rel_part = raw_url.removeprefix("sqlite:///")
-        target = (BASE_DIR / rel_part).resolve()
+        root = Path(tempfile.gettempdir()) if is_vercel else BASE_DIR
+        target = (root / rel_part).resolve()
         target.parent.mkdir(parents=True, exist_ok=True)
         return f"sqlite:///{target.as_posix()}"
     return raw_url
@@ -129,6 +140,7 @@ def build_runtime_settings(
     overrides: dict[str, object] | None = None,
 ) -> RuntimeSettings:
     """Load, validate, and register secrets for runtime configuration."""
+    is_vercel = _is_vercel_runtime()
     resolved_env = (env_name or os.getenv("FLASK_ENV") or "development").strip().lower()
     if resolved_env not in {"development", "testing", "production"}:
         raise ConfigError(f"Unsupported FLASK_ENV value: {resolved_env!r}")
@@ -138,6 +150,11 @@ def build_runtime_settings(
         if resolved_env == "testing"
         else "dev-secret-key-change-before-production"
     )
+    default_report_dir = (
+        str((Path(tempfile.gettempdir()) / "vulndrishti_reports").resolve())
+        if is_vercel
+        else str((BASE_DIR / "instance" / "reports").resolve())
+    )
 
     payload: dict[str, object] = {
         "flask_env": resolved_env,
@@ -145,11 +162,9 @@ def build_runtime_settings(
         "database_url": (
             "sqlite:///:memory:"
             if resolved_env == "testing"
-            else _resolve_db_uri(os.getenv("DATABASE_URL"))
+            else _resolve_db_uri(os.getenv("DATABASE_URL"), is_vercel=is_vercel)
         ),
-        "report_output_dir": os.getenv(
-            "REPORT_OUTPUT_DIR", str((BASE_DIR / "instance" / "reports").resolve())
-        ),
+        "report_output_dir": os.getenv("REPORT_OUTPUT_DIR", default_report_dir),
         "admin_username": os.getenv("ADMIN_USERNAME", "admin"),
         "admin_password": os.getenv(
             "ADMIN_PASSWORD",
@@ -157,12 +172,12 @@ def build_runtime_settings(
         ),
         "admin_password_hash": os.getenv("ADMIN_PASSWORD_HASH", ""),
         "session_cookie_secure": _env_bool(
-            "SESSION_COOKIE_SECURE", resolved_env == "production"
+            "SESSION_COOKIE_SECURE", resolved_env == "production" or is_vercel
         ),
         "session_cookie_httponly": _env_bool("SESSION_COOKIE_HTTPONLY", True),
         "session_cookie_samesite": os.getenv("SESSION_COOKIE_SAMESITE", "Lax"),
         "data_retention_days": int(os.getenv("DATA_RETENTION_DAYS", "90")),
-        "local_lab_mode": _env_bool("LOCAL_LAB_MODE", True),
+        "local_lab_mode": _env_bool("LOCAL_LAB_MODE", not is_vercel),
         "local_lab_allowlist": os.getenv("LOCAL_LAB_ALLOWLIST", "127.0.0.1,localhost"),
         "scan_default_profile": os.getenv("SCAN_DEFAULT_PROFILE", "passive"),
         "scan_request_timeout_seconds": float(
@@ -172,10 +187,18 @@ def build_runtime_settings(
         "scan_max_response_bytes": int(os.getenv("SCAN_MAX_RESPONSE_BYTES", "2097152")),
         "scan_rate_limit_rps": float(os.getenv("SCAN_RATE_LIMIT_RPS", "2.0")),
         "scan_max_concurrency": int(os.getenv("SCAN_MAX_CONCURRENCY", "2")),
-        "scan_default_max_pages": int(os.getenv("SCAN_DEFAULT_MAX_PAGES", "50")),
-        "scan_default_max_depth": int(os.getenv("SCAN_DEFAULT_MAX_DEPTH", "3")),
-        "scan_request_budget": int(os.getenv("SCAN_REQUEST_BUDGET", "250")),
-        "scan_max_duration_seconds": int(os.getenv("SCAN_MAX_DURATION_SECONDS", "600")),
+        "scan_default_max_pages": int(
+            os.getenv("SCAN_DEFAULT_MAX_PAGES", "10" if is_vercel else "50")
+        ),
+        "scan_default_max_depth": int(
+            os.getenv("SCAN_DEFAULT_MAX_DEPTH", "1" if is_vercel else "3")
+        ),
+        "scan_request_budget": int(
+            os.getenv("SCAN_REQUEST_BUDGET", "40" if is_vercel else "250")
+        ),
+        "scan_max_duration_seconds": int(
+            os.getenv("SCAN_MAX_DURATION_SECONDS", "25" if is_vercel else "600")
+        ),
         "scan_user_agent": os.getenv(
             "SCAN_USER_AGENT", "VulnDrishti/0.1.0 (+authorized-security-assessment)"
         ),

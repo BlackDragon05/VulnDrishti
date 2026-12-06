@@ -107,6 +107,23 @@ flask --app run.py run --host 127.0.0.1 --port 5000
 
 ---
 
+## Deploying to Vercel
+
+VulnDrishti includes [vercel.json](vercel.json) and [api/index.py](api/index.py) for Vercel Python deployments:
+
+1. Push this repository to GitHub (`.env` and `instance/` are gitignored and never pushed).
+2. In **Vercel → Add New Project**, import your GitHub repository.
+3. Add Environment Variables in **Vercel Project Settings** (never commit secrets to Git):
+   - `FLASK_ENV=production`
+   - `SECRET_KEY=<random 32+ char string>`
+   - `ADMIN_USERNAME=admin`
+   - `ADMIN_PASSWORD=<strong admin password>` (or `ADMIN_PASSWORD_HASH`)
+   - Optional integrations: `NVD_ENABLED`, `NVD_API_KEY`, `CRTSH_ENABLED`, `VIRUSTOTAL_ENABLED`, `VIRUSTOTAL_API_KEY`, `GEMINI_ENABLED`, `GEMINI_API_KEY`, `GEMINI_MODEL`
+   - Optional persistent DB: `DATABASE_URL=postgresql://...` (without an external database, Vercel uses ephemeral `/tmp` SQLite which resets on cold starts, and `LOCAL_LAB_MODE` defaults to `false`).
+4. Deploy!
+
+---
+
 ## Local Lab Walkthrough (Safe Testing)
 
 1. Start the intentionally vulnerable local-only lab fixture in a separate terminal:
