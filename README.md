@@ -162,3 +162,12 @@ VulnDrishti is an original academic security engineering implementation built us
 ## License
 
 MIT License — see [LICENSE](LICENSE).
+
+---
+
+## Authors
+
+| Name | Role | GitHub |
+| --- | --- | --- |
+| Anand Soni | Lead Developer | [@BlackDragon05](https://github.com/BlackDragon05) |
+| Disha Soni | Co-Developer & Researcher | — |
