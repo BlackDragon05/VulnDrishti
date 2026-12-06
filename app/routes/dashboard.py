@@ -90,6 +90,10 @@ def seed_demo() -> Any:
 def targets() -> Any:
     settings = current_app.config["VULNDRISHTI_SETTINGS"]
     if request.method == "POST":
+        user = get_current_user()
+        if user is None or not user.has_role(UserRole.ADMINISTRATOR, UserRole.ANALYST):
+            flash("Insufficient role permissions for modifying targets or starting scans.", "error")
+            return redirect(url_for("dashboard.targets")), 403
         action = request.form.get("action") or "create_target"
         if action == "create_target":
             allow_paths = [
@@ -399,14 +403,21 @@ def settings_page() -> Any:
     ai_service = current_app.extensions["ai_service"]
 
     if request.method == "POST":
+        user = get_current_user()
         action = request.form.get("action") or ""
         if action == "test_provider":
+            if user is None or not user.has_role(UserRole.ADMINISTRATOR, UserRole.ANALYST):
+                flash("Insufficient role permissions to test providers.", "error")
+                return redirect(url_for("dashboard.settings_page")), 403
             provider = request.form.get("provider_name") or ""
             ok, msg = ti_service.test_provider_connection(provider, ai_service=ai_service)
             flash(f"[{provider.upper()}] {msg}", "success" if ok else "warning")
             return redirect(url_for("dashboard.settings_page"))
 
         if action == "purge_retention":
+            if user is None or not user.has_role(UserRole.ADMINISTRATOR):
+                flash("Administrator role is required to run retention cleanup.", "error")
+                return redirect(url_for("dashboard.settings_page")), 403
             deleted = enforce_data_retention(settings.data_retention_days)
             flash(
                 f"Retention cleanup removed {deleted} scan(s) older than {settings.data_retention_days} days.",

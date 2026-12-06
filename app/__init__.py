@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+import click
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request
 from sqlalchemy import event
@@ -14,6 +15,7 @@ from sqlalchemy.engine import Engine
 from werkzeug.exceptions import HTTPException
 
 from app.config import build_runtime_settings, settings_to_flask_config
+from app.core.enums import UserRole
 from app.core.exceptions import VulnDrishtiError
 from app.core.logging import configure_logging
 from app.core.security import redact_secrets
@@ -198,6 +200,55 @@ def create_app(
             ),
             500,
         )
+
+    @flask_app.cli.command("create-user")
+    @click.option("--username", prompt=True, help="Username for the local user account.")
+    @click.option(
+        "--password",
+        prompt=True,
+        hide_input=True,
+        confirmation_prompt=False,
+        help="Password for the local user account.",
+    )
+    @click.option(
+        "--role",
+        type=click.Choice([r.value for r in UserRole], case_sensitive=False),
+        default=UserRole.ANALYST.value,
+        show_default=True,
+        help="Role assigned to the user account.",
+    )
+    @click.option(
+        "--update",
+        is_flag=True,
+        default=False,
+        help="Update password and role if the user already exists.",
+    )
+    def create_user_cli(username: str, password: str, role: str, update: bool) -> None:
+        """Create or update a local VulnDrishti operator account."""
+        from app.models.user import User
+
+        clean_user = username.strip()
+        if not clean_user:
+            raise click.ClickException("Username cannot be empty.")
+        if not password:
+            raise click.ClickException("Password cannot be empty.")
+
+        existing = User.query.filter_by(username=clean_user).first()
+        if existing is not None:
+            if not update:
+                raise click.ClickException(f"User '{clean_user}' already exists.")
+            existing.set_password(password)
+            existing.role = role.lower()
+            existing.is_active = True
+            db.session.commit()
+            click.echo(f"Updated user '{clean_user}' with role '{existing.role}'.")
+            return
+
+        new_user = User(username=clean_user, role=role.lower(), is_active=True)
+        new_user.set_password(password)
+        db.session.add(new_user)
+        db.session.commit()
+        click.echo(f"Created user '{clean_user}' with role '{new_user.role}'.")
 
     logger.info("VulnDrishti app initialized (env=%s)", settings.flask_env)
     return flask_app

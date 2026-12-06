@@ -136,3 +136,41 @@ def test_dashboard_empty_states_load_after_login(auth_client):
     for route in ("/", "/targets", "/scans", "/scans/compare", "/findings", "/settings"):
         resp = auth_client.get(route)
         assert resp.status_code == 200
+
+
+def test_create_user_cli_and_analyst_rbac(app, client):
+    from tests.conftest import extract_csrf_token
+
+    runner = app.test_cli_runner()
+    res = runner.invoke(
+        args=[
+            "create-user",
+            "--username",
+            "test_analyst",
+            "--password",
+            "sample-pass-999",
+            "--role",
+            "analyst",
+        ]
+    )
+    assert res.exit_code == 0
+    assert "Created user 'test_analyst' with role 'analyst'" in res.output
+
+    login_page = client.get("/login")
+    token = extract_csrf_token(login_page.get_data(as_text=True))
+    login_resp = client.post(
+        "/login",
+        data={"csrf_token": token, "username": "test_analyst", "password": "sample-pass-999"},
+        follow_redirects=False,
+    )
+    assert login_resp.status_code == 302
+    assert client.get("/").status_code == 200
+
+    # Analyst cannot access administrator-only maintenance or demo seed routes.
+    targets_page = client.get("/targets")
+    csrf_tok = extract_csrf_token(targets_page.get_data(as_text=True))
+    assert (
+        client.post("/api/v1/maintenance/retention", headers={"X-CSRFToken": csrf_tok}).status_code
+        == 403
+    )
+    assert client.post("/demo/seed", data={"csrf_token": csrf_tok}).status_code == 403
