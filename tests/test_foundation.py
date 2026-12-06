@@ -52,13 +52,14 @@ def test_secret_redaction_filter_scrubs_api_keys_and_headers():
         level=logging.INFO,
         pathname=__file__,
         lineno=1,
-        msg="Calling API with x-apikey: super_secret_vt_key_987654 and Authorization: Bearer tok_abc123456",
+        msg="Calling API with x-apikey: super_secret_vt_key_987654 and Authorization: Bearer tok_abc123456 and AQ.MockFakeKeyPattern0123456789",
         args=(),
         exc_info=None,
     )
     filt.filter(record)
     assert "super_secret_vt_key_987654" not in record.msg
     assert "tok_abc123456" not in record.msg
+    assert "AQ.MockFakeKeyPattern0123456789" not in record.msg
     assert "[REDACTED]" in record.msg
     clear_runtime_secrets()
 

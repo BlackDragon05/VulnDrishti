@@ -21,6 +21,7 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"secret_key|password|passwd|sessionid|set-cookie|cookie)\s*[:=]\s*)([^\s;&,\"']+)",
     ),
     re.compile(r"\bAIza[0-9A-Za-z\-_]{20,}\b"),
+    re.compile(r"\bAQ\.[0-9A-Za-z\-_]{20,}\b"),
     re.compile(r"\bsk-[0-9A-Za-z]{20,}\b"),
     re.compile(r"\beyJ[A-Za-z0-9\-_]{10,}\.[A-Za-z0-9\-_]{10,}\.[A-Za-z0-9\-_]{10,}\b"),
 )
