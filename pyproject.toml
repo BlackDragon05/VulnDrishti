@@ -68,6 +68,9 @@ ignore = [
 [tool.vercel]
 entrypoint = "api.index:app"
 
+[tool.setuptools.packages.find]
+include = ["app*", "api*"]
+
 [tool.bandit]
 exclude_dirs = ["tests", ".venv", "scripts/local_lab_app.py"]
 skips = ["B101"]
