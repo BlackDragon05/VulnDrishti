@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>VulnDrishti Security Report — Scan #{{ report.scan.id }}</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; color: #0f172a; margin: 2rem; line-height: 1.5; }
+    h1, h2, h3 { color: #0f172a; }
+    .disclaimer { background: #fef3c7; border: 1px solid #f59e0b; padding: 0.75rem 1rem; border-radius: 6px; margin: 1rem 0; }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.92rem; }
+    th, td { border: 1px solid #cbd5e1; padding: 0.55rem 0.7rem; text-align: left; vertical-align: top; }
+    th { background: #f1f5f9; }
+    .badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.78rem; font-weight: 700; border: 1px solid #64748b; }
+    .ai-box { background: #eff6ff; border: 1px solid #60a5fa; padding: 0.75rem; border-radius: 6px; margin-top: 0.6rem; }
+    pre { background: #f8fafc; border: 1px solid #e2e8f0; padding: 0.6rem; overflow-x: auto; font-size: 0.82rem; }
+  </style>
+</head>
+<body>
+  <div style="display:flex; align-items:center; gap:0.85rem; margin-bottom:0.4rem;">
+    {% if logo_data_uri %}
+      <img src="{{ logo_data_uri }}" alt="VulnDrishti Logo" style="width:48px; height:55px; object-fit:contain;">
+    {% endif %}
+    <h1 style="margin:0;">VulnDrishti Security Assessment Report</h1>
+  </div>
+  <p>Generated: {{ report.generated_at }} · Scanner Version: {{ report.scanner_version }}</p>
+
+  <div class="disclaimer">
+    <strong>Assessment Notice:</strong> {{ report.disclaimer }}
+  </div>
+
+  <h2>1. Metadata &amp; Authorized Scope</h2>
+  <table>
+    <tr><th>Target</th><td>{{ report.scan.target_name }} ({{ report.scan.target_url }})</td></tr>
+    <tr><th>Asset Criticality</th><td>{{ report.scan.asset_criticality|title }}</td></tr>
+    <tr><th>Data Sensitivity</th><td>{{ report.scan.data_sensitivity|title }}</td></tr>
+    <tr><th>Scan ID &amp; Profile</th><td>#{{ report.scan.id }} — {{ report.scan.profile }} ({{ report.scan.status }})</td></tr>
+    <tr><th>Authorized By</th><td>{{ report.scan.authorized_by }} at {{ report.scan.authorized_at }}</td></tr>
+    <tr><th>Coverage</th><td>{{ report.scan.pages_crawled }} pages crawled · {{ report.scan.requests_sent }} HTTP requests</td></tr>
+    <tr><th>Approved Scope</th><td><pre>{{ report.scan.scope | tojson(indent=2) }}</pre></td></tr>
+  </table>
+
+  <h2>2. Executive Summary</h2>
+  <table>
+    <tr><th>Critical</th><th>High</th><th>Medium</th><th>Low</th><th>Informational</th></tr>
+    <tr>
+      <td>{{ report.severity_counts.critical or 0 }}</td>
+      <td>{{ report.severity_counts.high or 0 }}</td>
+      <td>{{ report.severity_counts.medium or 0 }}</td>
+      <td>{{ report.severity_counts.low or 0 }}</td>
+      <td>{{ report.severity_counts.informational or 0 }}</td>
+    </tr>
+  </table>
+
+  {% if report.executive_ai_summary %}
+  <div class="ai-box">
+    <span class="badge">{{ report.executive_ai_summary.label }}</span>
+    <strong>Executive Analysis ({{ report.executive_ai_summary.provider }} / {{ report.executive_ai_summary.model }}):</strong>
+    <p>{{ report.executive_ai_summary.output.executive_summary }}</p>
+    <p><em>{{ report.executive_ai_summary.output.uncertainty_and_limits }}</em></p>
+  </div>
+  {% endif %}
+
+  <h2>3. Findings by Severity ({{ actionable_findings|length }} actionable)</h2>
+  {% if actionable_findings %}
+    {% for f in actionable_findings %}
+    <div style="border:1px solid #cbd5e1; border-radius:6px; padding:0.9rem; margin-bottom:1rem;">
+      <h3>[{{ f.severity|upper }}] {{ f.title }}</h3>
+      <p>
+        <span class="badge">Confidence: {{ f.confidence }}</span>
+        <span class="badge">Status: {{ f.validation_status }}</span>
+        <span class="badge">Priority: {{ f.priority_score }}/100</span>
+        <span class="badge">{{ f.cwe_id or 'N/A' }}</span>
+      </p>
+      <p><strong>Endpoint:</strong> <code>{{ f.method }} {{ f.endpoint_url }}</code> {% if f.parameter %}(Param: <code>{{ f.parameter }}</code>){% endif %}</p>
+      <p><strong>Impact:</strong> {{ f.impact }}</p>
+      <p><strong>Remediation:</strong> {{ f.remediation }}</p>
+      <p><strong>Sanitized Evidence:</strong></p>
+      <pre>{{ f.evidence | tojson(indent=2) }}</pre>
+      {% if f.ai_explanation %}
+      <div class="ai-box">
+        <span class="badge">{{ f.ai_explanation.label }}</span>
+        <p>{{ f.ai_explanation.output.summary }}</p>
+        <p><strong>Why it matters:</strong> {{ f.ai_explanation.output.why_it_matters }}</p>
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  {% else %}
+    <p>No Critical, High, Medium, or Low findings observed.</p>
+  {% endif %}
+
+  <h2>4. Informational Observations ({{ informational_findings|length }})</h2>
+  {% if informational_findings %}
+    <ul>
+      {% for f in informational_findings %}
+        <li><strong>{{ f.title }}</strong> — <code>{{ f.endpoint_url }}</code> ({{ f.validation_status }})</li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>None recorded.</p>
+  {% endif %}
+
+  <h2>5. External Threat Intelligence Provenance &amp; Limitations</h2>
+  {% if report.external_intelligence %}
+    <table>
+      <tr><th>Provider</th><th>Indicator</th><th>Confidence</th><th>Retrieved At</th><th>Source URL</th></tr>
+      {% for rec in report.external_intelligence %}
+      <tr>
+        <td>{{ rec.provider|upper }}</td>
+        <td>{{ rec.indicator_type }}: {{ rec.indicator_value }}</td>
+        <td>{{ rec.match_confidence }}</td>
+        <td>{{ rec.retrieved_at }}</td>
+        <td>{{ rec.source_url }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  {% else %}
+    <p>No external threat-intelligence records attached to this scan.</p>
+  {% endif %}
+
+  <p><strong>Methodology &amp; Limitations:</strong> Automated checks adhere to strict scope enforcement, rate limits, and non-destructive payloads. Findings labeled <em>Potential</em> or <em>Needs Manual Review</em> require manual engineering validation. {{ report.disclaimer }}</p>
+</body>
+</html>

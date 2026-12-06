@@ -32,11 +32,11 @@ htmlcov/
 coverage.xml
 
 # Logs & generated reports/evidence
-logs/
+/logs/
 *.log
-reports/
-exports/
-scan_evidence/
+/reports/
+/exports/
+/scan_evidence/
 
 # IDE & OS files
 .vscode/
